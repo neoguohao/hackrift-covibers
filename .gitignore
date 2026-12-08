@@ -8,6 +8,7 @@ htmlcov/
 *.log
 .env
 .env.*
+!/.env.example
 instance/
 build/
 dist/
