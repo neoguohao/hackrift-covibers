@@ -16,6 +16,8 @@ Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in your browser. Press Ctrl+
 
 Gunicorn is installed on Linux for deployment. On Windows, pip skips it and the Flask CLI serves the app locally.
 
+Use **Log in** or **Sign up** on the landing page to open the authentication previews. Use sample values to try the fields and password visibility controls. Submission is disabled until Stage 1D.
+
 ## Run tests
 
 ```powershell

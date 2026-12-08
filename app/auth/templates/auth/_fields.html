@@ -1,0 +1,17 @@
+{% macro field(id, label, type="text") %}
+<div class="auth-field">
+    <label for="{{ id }}">{{ label }}</label>
+    <input id="{{ id }}" type="{{ type }}" required>
+</div>
+{% endmacro %}
+
+{% macro password_field(id, label, visibility_label="password") %}
+<div class="auth-field">
+    <label for="{{ id }}">{{ label }}</label>
+    <div class="password-field">
+        <input id="{{ id }}" type="password" required>
+        <button class="password-toggle" type="button" aria-controls="{{ id }}"
+                aria-label="Show {{ visibility_label }}" data-field-label="{{ visibility_label }}" hidden>Show</button>
+    </div>
+</div>
+{% endmacro %}

@@ -3,15 +3,6 @@ from click.testing import CliRunner
 from flask.cli import cli
 from flask.testing import FlaskClient
 
-from app import create_app
-
-
-@pytest.fixture
-def client() -> FlaskClient:
-    app = create_app()
-    app.config.update(TESTING=True)
-    return app.test_client()
-
 
 def test_flask_cli_discovers_application() -> None:
     result = CliRunner().invoke(cli, ["--app", "app", "routes"])
