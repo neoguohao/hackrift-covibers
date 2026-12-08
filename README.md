@@ -16,7 +16,7 @@ Open [http://127.0.0.1:5000](http://127.0.0.1:5000) in your browser. Press Ctrl+
 
 Gunicorn is installed on Linux for deployment. On Windows, pip skips it and the Flask CLI serves the app locally.
 
-Use **Log in** or **Sign up** on the landing page to open the authentication previews. Use sample values to try the fields and password visibility controls. Submission is disabled until Stage 1D.
+Use **Log in** or **Sign up** on the landing page. Successful login opens **My account**, which shows the identity verified by Supabase and a **Log out** button.
 
 ## Configure Supabase
 
@@ -28,7 +28,27 @@ After installing the current requirements, run the live connectivity check from 
 .\.venv\Scripts\python.exe -B -m flask --app app check-supabase
 ```
 
-This sends a read-only request to the project's health endpoint. The landing page and authentication previews can run without Supabase configuration.
+This sends a read-only request to the project's health endpoint. The public landing page can run without Supabase configuration.
+
+## Set up authentication testing (administrator)
+
+Use a dedicated Supabase test project. Enable email/password sign-in and new-user registration. Under **Authentication → URL Configuration**, set the Site URL to the test app's `/login` URL. Use HTTPS on Render. Keep the standard confirmation email link. For the default mail service, use an authorised recipient, or configure SMTP to deliver to the tester's inbox.
+
+Give the tester the test website link, an approved inbox they control and the expected **Confirm email** setting. To check both settings, use separate test projects and provide the matching website link for each.
+
+## Test signup, login and logout (tester)
+
+1. Open the test website your administrator provided and select **Sign up**. Enter a test name, your approved email address and a unique password of at least eight characters. Enter a different password in the confirmation box and submit. You should see a message that the passwords must match. Correct the confirmation and submit again.
+2. If email confirmation is **on**, you should reach **Log in**. Try logging in before opening the email. You should be asked to confirm your address. Open the confirmation link in your inbox, then log in with your test password. If confirmation is **off**, signup should take you straight to **My account**.
+3. Check the name and email on **My account**. Copy the page address and open it in a different browser while keeping the first browser open. The second browser should ask you to log in. Try an incorrect password there and check that the account stays closed.
+4. In the first browser, return to the test website's home page and select **Log out**. Open the copied account address again. You should be asked to log in. You can also log out from the home page if **My account** is temporarily unavailable.
+5. Try signing up with the same email again. You should see guidance to check your inbox or log in.
+
+## Authentication sessions
+
+The app verifies the access token with Supabase on each protected request. The browser holds a signed cookie with an opaque session ID and a CSRF token. Workers share encrypted access tokens in SQLite under the private Flask instance directory. Sessions expire at the earlier of the provider's token expiry or one hour. Sign in again after expiry. The app discards refresh tokens.
+
+This store supports a single Render instance with multiple workers. A redeploy or loss of ephemeral storage can require users to sign in again. Multiple instances would need a shared session store. Render cookies require HTTPS and use HttpOnly and SameSite=Lax.
 
 ## Run tests
 

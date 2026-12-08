@@ -18,7 +18,8 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def client() -> FlaskClient:
+def client(tmp_path: Path) -> FlaskClient:
     app = create_app()
-    app.config.update(TESTING=True)
+    app.instance_path = str(tmp_path / "instance")
+    app.config.update(TESTING=True, SECRET_KEY="offline-test-key")
     return app.test_client()

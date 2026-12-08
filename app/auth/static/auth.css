@@ -31,6 +31,7 @@
 .auth-form {
     display: grid;
     gap: 1rem;
+    margin-top: 1.5rem;
 }
 
 .auth-field {
@@ -83,12 +84,6 @@
 .auth-submit {
     margin-top: 0.25rem;
     font-family: inherit;
-}
-
-.auth-submit:disabled {
-    border-color: var(--line);
-    background: #e6eadf;
-    color: var(--muted);
 }
 
 .auth-alternate {

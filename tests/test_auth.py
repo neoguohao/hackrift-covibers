@@ -4,7 +4,7 @@ import pytest
 from flask.testing import FlaskClient
 
 
-def test_landing_page_links_to_auth_previews(client: FlaskClient) -> None:
+def test_landing_page_links_to_auth_pages(client: FlaskClient) -> None:
     html = client.get("/").get_data(as_text=True)
 
     assert 'href="/login"' in html
@@ -28,7 +28,7 @@ def test_landing_page_links_to_auth_previews(client: FlaskClient) -> None:
         ),
     ],
 )
-def test_auth_preview_displays_labelled_fields_and_blocks_submission(
+def test_auth_form_displays_labelled_fields_and_csrf_protection(
     client: FlaskClient,
     path: str,
     alternate_path: str,
@@ -37,27 +37,26 @@ def test_auth_preview_displays_labelled_fields_and_blocks_submission(
     response = client.get(path)
 
     assert response.status_code == 200
-    assert response.headers["Content-Security-Policy"] == "form-action 'none'"
+    assert "form-action 'self'" in response.headers["Content-Security-Policy"]
     html = response.get_data(as_text=True)
-    assert "Authentication will be enabled in Stage 1D." in html
-    assert 'aria-describedby="auth-notice"' in html
+    assert 'type="hidden" name="csrf_token"' in html
     assert f'href="{alternate_path}"' in html
-    assert 'type="submit" disabled' in html
+    assert 'type="submit" disabled' not in html
 
-    inputs = re.findall(r"<input\b[^>]*>", html)
+    inputs = re.findall(r"<input id=[^>]*>", html)
     assert len(inputs) == len(fields)
     for input_tag, (field_id, field_type) in zip(inputs, fields):
         assert f'id="{field_id}"' in input_tag
         assert f'type="{field_type}"' in input_tag
-        assert "name=" not in input_tag
+        assert f'name="{field_id}"' in input_tag
         assert f'<label for="{field_id}">' in html
         if field_type == "password":
             assert f'aria-controls="{field_id}"' in html
 
 
-@pytest.mark.parametrize("path", ["/login", "/register"])
-def test_auth_routes_reject_post_requests(client: FlaskClient, path: str) -> None:
-    assert client.post(path).status_code == 405
+@pytest.mark.parametrize("path", ["/login", "/register", "/logout"])
+def test_auth_routes_reject_posts_without_csrf(client: FlaskClient, path: str) -> None:
+    assert client.post(path).status_code == 400
 
 
 @pytest.mark.parametrize(

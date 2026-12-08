@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}My account | PrepCast + WasteMatch{% endblock %}
+{% block extra_head %}
+    <link rel="stylesheet" href="{{ url_for('auth.static', filename='auth.css') }}">
+{% endblock %}
+{% block content %}
+<section class="container auth-layout" aria-labelledby="account-title">
+    <div class="auth-panel">
+        <h1 id="account-title">My account</h1>
+        <p>{{ user.user_metadata.get('full_name', '') }}</p>
+        <p>Signed in as {{ user.email }}</p>
+        {% include "auth/_logout.html" %}
+    </div>
+</section>
+{% endblock %}
