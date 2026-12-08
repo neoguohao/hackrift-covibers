@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block extra_head %}
+    <link rel="stylesheet" href="{{ url_for('auth.static', filename='auth.css') }}">
+    <script src="{{ url_for('auth.static', filename='password-visibility.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+<section class="container auth-layout" aria-labelledby="auth-title">
+    <div class="auth-panel">
+        <h1 id="auth-title">{% block auth_title %}{% endblock %}</h1>
+        <p class="auth-notice" id="auth-notice">Authentication will be enabled in Stage 1D. Use sample values only.</p>
+
+        {# Preview inputs have no names so their values cannot be serialized. #}
+        <form class="auth-form" method="post" autocomplete="off"
+              aria-labelledby="auth-title" aria-describedby="auth-notice">
+            {% block fields %}{% endblock %}
+            <button class="button auth-submit" type="submit" disabled>{{ self.auth_title() }}</button>
+        </form>
+
+        <p class="auth-alternate">{% block alternate %}{% endblock %}</p>
+    </div>
+    <img class="auth-photo" src="{{ url_for('static', filename='images/kitchen-produce.jpg') }}"
+         width="1448" height="1086" alt="" loading="lazy">
+</section>
+{% endblock %}

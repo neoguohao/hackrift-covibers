@@ -1,0 +1,12 @@
+{% extends "auth/layout.html" %}
+{% from "auth/_fields.html" import field, password_field %}
+
+{% block title %}Log in | PrepCast + WasteMatch{% endblock %}
+{% block auth_title %}Log in{% endblock %}
+
+{% block fields %}
+    {{ field("email", "Email", "email") }}
+    {{ password_field("password", "Password") }}
+{% endblock %}
+
+{% block alternate %}New here? <a href="{{ url_for('auth.register') }}">Sign up</a>{% endblock %}

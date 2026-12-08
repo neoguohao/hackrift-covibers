@@ -82,6 +82,13 @@ a {
     color: var(--leaf);
 }
 
+.site-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem clamp(0.75rem, 2vw, 1.5rem);
+}
+
 .nav-link {
     display: inline-flex;
     align-items: center;
@@ -96,6 +103,16 @@ a {
 a.brand:hover {
     text-decoration: underline;
     text-underline-offset: 0.25rem;
+}
+
+.nav-signup {
+    padding-inline: 0.875rem;
+    border: 1px solid var(--leaf);
+    border-radius: 2rem;
+}
+
+.nav-signup:hover {
+    background: var(--lime);
 }
 
 .hero {
