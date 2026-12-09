@@ -1,0 +1,7 @@
+    <div class="snap-panel" aria-labelledby="map-title">
+        <h2 id="map-title">Singapore collection map</h2>
+        <div class="pool-map" id="pool-map" role="region" aria-label="Map of sample outlets and pool area" hidden></div>
+        <p class="snap-help pool-map-status" id="pool-map-status" role="status">The interactive map is unavailable. Use the collection summary for locations.</p>
+        <p class="snap-help pool-map-status"><a href="https://www.openstreetmap.org/fixthemap">Report a map issue</a></p>
+        <script type="application/json" id="pool-map-data">{{ scenario | tojson }}</script>
+    </div>

@@ -2,10 +2,12 @@
 
 from functools import wraps
 import csv
+import hashlib
+import json
 import math
 from pathlib import Path
 
-from flask import Blueprint, abort, current_app, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, redirect, render_template, request, session, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from ..auth import login_required, protect_auth_response, protect_forms
@@ -40,7 +42,7 @@ REPLACE_PHOTO = "Non-food items are outside the scope of food waste collection. 
 @snap.after_request
 def _protect_feature_response(response):
     protect_auth_response(response)
-    if request.endpoint == "snap.pool":
+    if request.endpoint in ("snap.pool", "snap.sample_collection", "snap.tracking"):
         # OpenStreetMap tile requests receive the site origin only.
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     return response
@@ -121,17 +123,86 @@ def match(demo: bool):
     )
 
 
-@snap.get("/pool")
+@snap.route("/pool", methods=["GET", "POST"])
 @_draft_access
 def pool(demo: bool):
+    if request.method == "POST":
+        protect_forms()
     draft = get_snap_draft()
     if draft is None:
+        if request.method == "POST":
+            abort(400)
         return render_template("snap/pool.html", draft=None)
     context = _draft_context(draft)
     if context["non_food"]:
+        if request.method == "POST":
+            abort(400)
         return redirect(url_for("snap.results"))
-    return render_template("snap/pool.html", draft=draft,
-                           **_collection_view(context["effective_category"]), **context)
+    view = _collection_view(context["effective_category"])
+    offer = _booking_offer(view["scenario"], view.get("period"))
+    if request.method == "POST":
+        return _confirm_booking(view, offer)
+    return render_template("snap/pool.html", draft=draft, offer=offer, **view, **context)
+
+
+@snap.route("/pool/sample", methods=["GET", "POST"])
+@_draft_access
+def sample_collection(demo: bool):
+    if request.method == "POST":
+        protect_forms()
+    if "pool" in request.args or "view" in request.args:
+        abort(404)
+    period, groups = _dataset_collection("coffee_grounds")
+    view = {"period": period, "scenario": None}
+    for number, scenario in enumerate(groups or (), start=1):
+        offer = _booking_offer(scenario, period)
+        if offer:
+            view.update(scenario=scenario, selection={"pool": number})
+            if request.method == "POST":
+                return _confirm_booking(view, offer)
+            return render_template("snap/pool.html", independent=True, offer=offer,
+                                   category_names=CATEGORY_NAMES, **view)
+    if request.method == "POST":
+        abort(400)
+    return render_template("snap/pool.html", independent=True, **view)
+
+
+def _booking_offer(scenario, period):
+    # Only dataset pools have validated, category-specific fee terms and a period.
+    if not (period and scenario and scenario["ready"]
+            and scenario["total_kg"] >= scenario["min_load_kg"]):
+        return None
+    return hashlib.sha256(json.dumps([period, scenario], sort_keys=True).encode()).hexdigest()
+
+
+def _confirm_booking(view, offer):
+    if not offer or request.form.get("offer") != offer or request.form.get("confirm") != "yes":
+        abort(400, "Review an eligible sample pool and confirm the simulated booking.")
+    booking = {"category": view["scenario"]["waste_type"], "pool": view["selection"]["pool"], "offer": offer}
+    # A refresh or replay for the same pool identifies the same simulation.
+    if session.get("collection_booking") != booking:
+        session["collection_booking"] = booking
+    return redirect(url_for("snap.tracking"), 303)
+
+
+@snap.get("/collection/tracking")
+@_draft_access
+def tracking(demo: bool):
+    booking = session.get("collection_booking")
+    if not booking:
+        return redirect(url_for("snap.sample_collection"))
+    period, groups = _dataset_collection(booking["category"])
+    index = booking["pool"] - 1
+    if not groups or index >= len(groups) or _booking_offer(groups[index], period) != booking["offer"]:
+        abort(409, "This sample pool changed. Review the current collection scenario.")
+    scenario = groups[index]
+    stops = sorted(scenario["outlet_details"], key=lambda outlet: outlet["id"])
+    # One illustrative clock, advancing five simulated minutes per four seconds of playback.
+    schedule = [{**outlet, "arrival": 9 * 60 + stop * 5, "elapsed": stop * 4000}
+                for stop, outlet in enumerate(stops, start=1)]
+    playback_key = hashlib.sha256(f"{session['sid']}:{booking['offer']}".encode()).hexdigest()
+    return render_template("snap/tracking.html", scenario=scenario, schedule=schedule,
+                           period=period, playback_key=playback_key, category_names=CATEGORY_NAMES)
 
 
 @snap.get("/analytics")
@@ -168,10 +239,8 @@ def _collection_view(category):
     if request.args.get("view") == "walkthrough":
         return {"scenario": sample_pool(category), "walkthrough": True,
                 "selection": {"view": "walkthrough"}}
-    try:
-        period, groups = dataset_pools(category)
-    except (OSError, ValueError, KeyError, csv.Error):
-        current_app.logger.warning("Simulated collection data could not be validated")
+    period, groups = _dataset_collection(category)
+    if groups is None:
         return {"scenario": None, "data_error": True, "selection": {}}
     try:
         index = int(request.args.get("pool", 1)) - 1
@@ -181,6 +250,14 @@ def _collection_view(category):
         abort(404)
     return {"scenario": groups[index] if groups else None, "walkthrough": False,
             "groups": groups, "period": period, "selection": {"pool": index + 1}}
+
+
+def _dataset_collection(category):
+    try:
+        return dataset_pools(category)
+    except (OSError, ValueError, KeyError, csv.Error):
+        current_app.logger.warning("Simulated collection data could not be validated")
+        return None, None
 
 
 def _render_results(draft: SnapDraft, demo: bool, *, error=None):

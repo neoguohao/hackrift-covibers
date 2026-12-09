@@ -1,6 +1,7 @@
 const mapElement = document.querySelector("#pool-map");
 const mapStatus = document.querySelector("#pool-map-status");
 const mapData = document.querySelector("#pool-map-data");
+let poolMap = null;
 function leafletStylesAvailable() {
     const probe = document.createElement("div");
     probe.className = "leaflet-pane";
@@ -14,6 +15,7 @@ if (window.L && leafletStylesAvailable()) {
     const scenario = JSON.parse(mapData.textContent);
     mapElement.hidden = false;
     const map = L.map(mapElement, {scrollWheelZoom: false});
+    poolMap = map;
     const bounds = L.latLngBounds([[scenario.lat, scenario.lon]]);
 
     function addPoint(lat, lon, label, detail, kind) {

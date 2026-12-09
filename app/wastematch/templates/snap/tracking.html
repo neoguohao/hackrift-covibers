@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Simulated collection tracking | WasteMatch{% endblock %}
+{% block extra_head %}
+    <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
+    {% include "snap/_pool_assets.html" %}
+    <script src="{{ url_for('snap.static', filename='tracking.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+<section class="container snap-layout snap-subpage" aria-labelledby="tracking-title">
+    <div class="snap-panel pool-intro">
+        <h1 id="tracking-title">Simulated collection tracking</h1>
+        <p class="snap-notice">This booking covers fictional outlets only. No actual collection or payment takes place. Playback has no effect on weekly impact figures.</p>
+        <p>{{ scenario.recycler }} · {{ category_names[scenario.waste_type] }} · {{ scenario.total_kg }} kg · S${{ "%.2f" | format(scenario.pickup_fee_sgd) }}</p>
+        <p>The recycler visits each outlet in one shared trip. Lines connect the simulated stops in order. The pool area marker shows the geographical centre.</p>
+        <p id="tracking-status" role="status">Scheduled collection. 0 of {{ schedule | length }} simulated pickups complete.</p>
+        <p>Simulated clock (SGT) <strong id="tracking-clock">09:00</strong></p>
+        <div id="tracking-controls" hidden>
+            <button class="button" id="tracking-start" type="button">Start</button>
+            <button class="button button-secondary" id="tracking-pause" type="button" disabled>Pause</button>
+            <button class="button button-secondary" id="tracking-restart" type="button">Restart</button>
+        </div>
+        <noscript><p>Enable JavaScript for simulated playback. The schedule is listed below.</p></noscript>
+        <a class="button button-secondary" href="{{ url_for('snap.sample_collection') }}">Qualifying collection sample</a>
+        <a class="button button-secondary" href="{{ url_for('snap.weekly_analytics') }}">View weekly impact</a>
+    </div>
+    {% include "snap/_pool_map.html" %}
+    <div class="snap-panel">
+        <h2>Simulated collection schedule</h2>
+        <p>Illustrative arrival times in SGT for the sample logs from {{ period }}.</p>
+        <ol class="pool-outlets">
+            {% for stop in schedule %}
+            <li><span><strong>{{ stop.name }}</strong><br>{{ stop.area }} · {{ stop.kg }} kg</span>
+                <span>{{ "%02d:%02d" | format(stop.arrival // 60, stop.arrival % 60) }}<br>
+                <span data-stop-status>Scheduled</span></span></li>
+            {% endfor %}
+        </ol>
+    </div>
+</section>
+<script type="application/json" id="tracking-data">{{ {"stops": schedule, "key": playback_key} | tojson }}</script>
+{% endblock %}

@@ -4,12 +4,7 @@
 {% block extra_head %}
     <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
     {% if scenario %}
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
-          integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
-    <link rel="stylesheet" href="{{ url_for('snap.static', filename='pool.css') }}">
-    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
-            integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous" defer></script>
-    <script src="{{ url_for('snap.static', filename='pool.js') }}" defer></script>
+    {% include "snap/_pool_assets.html" %}
     {% endif %}
 {% endblock %}
 
@@ -17,11 +12,14 @@
 {% if scenario %}
 <section class="container snap-layout snap-subpage pool-layout" aria-labelledby="pool-title">
     <div class="snap-panel pool-intro">
-        <h1 id="pool-title">Pool</h1>
+        <h1 id="pool-title">{{ "Qualifying collection sample" if independent else "Pool" }}</h1>
         <p class="snap-notice"><strong>Simulated collection scenario.</strong> Locations and quantities are illustrative. No pickup has been arranged.</p>
         <p>The recycler collects waste from each participating outlet in one shared trip.</p>
         {% if walkthrough %}<p>12 kg coffee-grounds walkthrough. The 10 kg minimum applies only to this example.</p>
         {% else %}<p>Fictional outlet logs for {{ period }}. The map marks each outlet and the geographical centre of the group.</p>{% endif %}
+        {% if independent %}
+        <p>This independent coffee-grounds scenario uses fictional outlet logs. It is separate from your Snap photo and weight.</p>
+        {% else %}
         <p>Your {{ draft.weight_kg }} kg of {{ category_names[effective_category] | lower }} is separate from the sample total.
             Original assessment: {{ assessment(draft.recognition, source) | trim | lower }}.
             No collection eligibility has been confirmed for your waste.</p>
@@ -30,6 +28,7 @@
         <p class="snap-help">The original assessment may not apply to the category you confirmed.</p>
         {% endif %}
         <a class="button button-secondary" href="{{ url_for('snap.match') }}">Back to Match</a>
+        {% endif %}
         {% if groups and groups | length > 1 %}
         <nav aria-label="Collection opportunities"><ul>
             {% for group in groups %}
@@ -38,13 +37,7 @@
         </ul></nav>
         {% endif %}
     </div>
-    <div class="snap-panel" aria-labelledby="map-title">
-        <h2 id="map-title">Singapore collection map</h2>
-        <div class="pool-map" id="pool-map" role="region" aria-label="Map of sample outlets and pool area" hidden></div>
-        <p class="snap-help pool-map-status" id="pool-map-status" role="status">The interactive map is unavailable. Use the collection summary for locations.</p>
-        <p class="snap-help pool-map-status"><a href="https://www.openstreetmap.org/fixthemap">Report a map issue</a></p>
-        <script type="application/json" id="pool-map-data">{{ scenario | tojson }}</script>
-    </div>
+    {% include "snap/_pool_map.html" %}
     <div class="snap-panel" aria-labelledby="summary-title">
         <h2 id="summary-title">Collection summary</h2>
         <dl class="snap-result-details">
@@ -74,14 +67,34 @@
             {% endfor %}
         </ul>
         {% if not walkthrough and not scenario.ready %}<p>Fee shares illustrate the current weights. This group is below the collection minimum.</p>{% endif %}
+        {% if offer %}
+        <form class="snap-form" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="offer" value="{{ offer }}">
+            <label><input type="checkbox" name="confirm" value="yes" required> Confirm a simulated booking for these fictional outlets.</label>
+            {% if session.get('collection_booking') and session.collection_booking.offer != offer %}
+            <p class="snap-help">This replaces the active simulated booking in this session.</p>
+            {% endif %}
+            <button class="button" type="submit">Book simulated collection</button>
+        </form>
+        {% elif not walkthrough %}
+        <a class="button button-secondary" href="{{ url_for('snap.sample_collection') }}">Try a qualifying collection sample</a>
+        {% endif %}
+        {% if not independent %}
         <a class="button snap-result-action" href="{{ url_for('snap.analytics', **selection) }}">View analytics</a>
+        {% endif %}
+        {% if session.get('collection_booking') %}
+        <a class="button button-secondary" href="{{ url_for('snap.tracking') }}">View simulated tracking</a>
+        {% endif %}
     </div>
 </section>
 {% else %}
 <section class="container snap-layout snap-subpage" aria-labelledby="pool-title">
     <div class="snap-panel">
         <h1 id="pool-title">Pool</h1>
-        {% if not draft %}
+        {% if independent %}
+        <p>No qualifying collection sample is currently available.</p>
+        {% elif not draft %}
         <p>There’s no waste result in this session. Analyse a photo in Snap to continue.</p>
         <a class="button" href="{{ url_for('snap.index') }}">Go to Snap</a>
         {% elif not effective_category %}

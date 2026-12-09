@@ -39,6 +39,7 @@
         <p>Your session’s waste weight is separate from these figures.</p>
         {% if manual_category %}<p class="snap-help">The waste category is user-provided and unverified.</p>{% endif %}
         <p>Weekly impact shows the qualifying groups across the full sample dataset.</p>
+        <a class="button button-secondary" href="{{ url_for('snap.sample_collection') }}">Try a qualifying collection sample</a>
         {% else %}
         <p>Sample analytics are unavailable for this collection scenario.</p>
         {% endif %}

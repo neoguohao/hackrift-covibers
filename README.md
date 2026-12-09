@@ -30,6 +30,8 @@ For the judge walkthrough, select the bundled fruit and vegetables photo in Snap
 
 To add a sample, supply the original approved JPEG or PNG and the reviewed recognition answer corresponding to the exact file bytes. Coffee grounds and bread are still awaiting approved photos and matching answers. Renaming a different photo or reusing its answer does not create a valid fixture.
 
+Choose **Try a qualifying collection sample** from the demo page or the below-minimum produce pool. The independent coffee-grounds scenario uses the first eligible group from the bundled logs. Confirm the simulated booking to open tracking. Each fictional outlet is visited in outlet-ID order, with five simulated minutes between stops. Playback takes four seconds per stop. Pause or restart the simulation at any time. Refreshing restores progress paused in the same tab when browser storage is available. The illustrative path joins outlet coordinates directly, and the schedule and pickup statuses remain available when map assets fail. The simulation has no effect on Snap results, weekly totals or real collections.
+
 ## Log waste with Snap
 
 Open **Snap** from **My Account** or the demo page. Registered users can upload a JPEG or PNG and preview it in their browser, or choose the bundled sample photo. Demo guests use the bundled sample. Enter a weight greater than 0 kg and up to 1,000 kg, then choose **Analyse waste**.

@@ -410,7 +410,7 @@ def test_registered_pool_scenario_totals_and_navigation(client):
     assert page.headers["Cache-Control"] == "no-store"
     assert page.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
     assert client.get("/match").headers["Referrer-Policy"] == "no-referrer"
-    assert client.post("/pool").status_code == 405
+    assert client.post("/pool").status_code == 400
     data = map_data(page)
     assert data["waste_type"] == "coffee_grounds"
     assert data["recycler"] == ai.match_recyclers("coffee_grounds")[0]["company"]
@@ -745,3 +745,74 @@ def test_demo_walkthrough_from_landing_to_weekly_impact(client, offline_provider
     fresh = client.get("/snap/results").data
     assert b"Fruit and vegetables" in fresh and b"Selected manually" not in fresh
     assert not offline_provider
+
+
+def booking_form(page):
+    return {
+        "csrf_token": re.search(rb'name="csrf_token" value="([^"]+)"', page.data)[1].decode(),
+        "offer": re.search(rb'name="offer" value="([^"]+)"', page.data)[1].decode(),
+        "confirm": "yes",
+    }
+
+
+def test_independent_sample_booking_and_schedule_stay_isolated(client, offline_provider):
+    from app.wastematch.simulation import latest_complete_week
+
+    before = latest_complete_week()
+    assert client.get("/pool/sample").location == "/login"
+    assert client.post("/pool/sample").location == "/login"
+    assert client.get("/collection/tracking").location == "/login"
+    enter_demo(client)
+    other = client.application.test_client()
+    enter_demo(other)
+    assert client.get("/collection/tracking").location == "/pool/sample"
+    sample = client.get("/pool/sample")
+    pool = map_data(sample)
+    assert (pool["total_kg"], pool["min_load_kg"], pool["pickup_fee_sgd"]) == (128.1, 90, 85)
+    assert sum(outlet["cost_sgd"] for outlet in pool["outlet_details"]) == pytest.approx(85)
+    form = booking_form(sample)
+    assert client.post("/pool/sample", data={**form, "csrf_token": "wrong"}).status_code == 400
+    assert client.post("/pool/sample", data={**form, "confirm": ""}).status_code == 400
+    assert client.post("/pool/sample", data={**form, "offer": "wrong"}).status_code == 400
+    assert client.post("/pool/sample?pool=2", data=form).status_code == 404
+    destination = "/collection/tracking"
+    assert client.post("/pool/sample", data={**form, "total_kg": 999}).location == destination
+    first = client.get(destination)
+    assert client.post("/pool/sample", data=form).location == destination
+    second = client.get(destination)
+    def schedule(page):
+        return json.loads(re.search(rb'id="tracking-data">(.*?)</script>', page.data, re.DOTALL)[1])
+    assert schedule(first) == schedule(second)
+    stops = schedule(first)["stops"]
+    assert [stop["id"] for stop in stops] == sorted(pool["outlets"])
+    assert [(stop["elapsed"], stop["arrival"]) for stop in stops] == [
+        (i * 4000, 540 + i * 5) for i in range(1, len(stops) + 1)
+    ]
+    assert {(stop["lat"], stop["lon"]) for stop in stops} == {
+        (outlet["lat"], outlet["lon"]) for outlet in pool["outlet_details"]
+    }
+    assert b"0 of 6 simulated pickups complete" in first.data
+    assert other.get(destination).location == "/pool/sample"
+    assert latest_complete_week() == before
+    assert not offline_provider
+
+
+def test_selected_booking_requires_a_current_eligible_pool(client):
+    register_session(client)
+    seed_recognition(client, "coffee_grounds")
+    form = booking_form(client.get("/pool"))
+    assert client.post("/pool?pool=3", data=form).status_code == 404
+    assert client.post("/pool?pool=2", data=form).status_code == 400
+    assert client.post("/pool?view=walkthrough", data=form).status_code == 400
+    seed_recognition(client, "fruit_veg")
+    page = client.get("/pool")
+    assert b"72.9 kg" in page.data and b"7.1 kg" in page.data
+    assert b"Book simulated collection" not in page.data
+    assert client.post("/pool", data=form).status_code == 400
+    seed_recognition(client, "not_food")
+    assert client.post("/pool", data=form).status_code == 400
+    assert client.get("/pool").location == "/snap/results"
+    seed_recognition(client, "coffee_grounds", contaminants=("foil",))
+    page = client.get("/pool")
+    assert b"potential contamination detected" in page.data
+    assert client.post("/pool", data=booking_form(page)).location == "/collection/tracking"
