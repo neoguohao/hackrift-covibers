@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Snap | WasteMatch{% endblock %}
+{% block extra_head %}
+    <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
+    {% if not demo %}
+    <script src="{{ url_for('snap.static', filename='snap.js') }}" defer></script>
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+<section class="container snap-layout" aria-labelledby="snap-title">
+    <div class="snap-panel">
+        <h1 id="snap-title">Snap</h1>
+        <p>Log the weight of your waste and analyse a photo.</p>
+        {% if error %}
+        <p class="snap-notice snap-error" role="alert">{{ error }}</p>
+        {% elif draft %}
+        <div class="snap-notice" role="status">
+            <strong>{% if draft.recognition.source == "mock" %}Simulated demo result{% elif draft.recognition.source == "unavailable" %}Recognition unavailable{% else %}Photo analysed{% endif %}</strong>
+            <p>Saved {{ draft.weight_kg }} kg for this session.</p>
+            {% if draft.recognition.source == "unavailable" %}
+            <p>Keep your weight entry and choose the waste category manually when the results page is available.</p>
+            {% endif %}
+        </div>
+        {% endif %}
+        <form class="snap-form" method="post" action="{{ url_for('snap.index') }}" enctype="multipart/form-data">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% if demo %}
+            <input type="hidden" name="photo_source" value="sample">
+            <p class="snap-help">Guest sessions use the bundled sample photo and simulated recognition.</p>
+            {% else %}
+            <fieldset class="snap-source">
+                <legend>Photo source</legend>
+                <label><input type="radio" name="photo_source" value="upload" {% if source != "sample" %}checked{% endif %}> Upload a photo</label>
+                <label><input type="radio" name="photo_source" value="sample" {% if source == "sample" %}checked{% endif %}> Use sample photo</label>
+            </fieldset>
+            <div class="snap-field" id="upload-field">
+                <label for="photo">Waste photo</label>
+                <input id="photo" name="photo" type="file" accept="image/jpeg,image/png" aria-describedby="photo-help provider-help">
+                <p class="snap-help" id="photo-help">JPEG or PNG, up to 5 MiB.</p>
+                <p class="snap-help" id="provider-help">Genuine recognition sends uploaded photos to Google Gemini. The sample option uses simulated recognition.</p>
+            </div>
+            {% endif %}
+            <div class="snap-field">
+                <label for="weight-kg">Waste weight (kg)</label>
+                <input id="weight-kg" name="weight_kg" type="number" inputmode="decimal" step="any"
+                       max="{{ max_weight }}" value="{{ weight_text }}" aria-describedby="weight-help" required>
+                <p class="snap-help" id="weight-help">Enter a weight above 0 and up to {{ '{:,}'.format(max_weight) }} kg.</p>
+            </div>
+            <button class="button" type="submit">Analyse waste</button>
+        </form>
+    </div>
+    <figure class="snap-preview">
+        <figcaption id="preview-label">Sample photo</figcaption>
+        <img id="photo-preview" src="{{ url_for('static', filename=sample_image) }}"
+             data-sample-src="{{ url_for('static', filename=sample_image) }}"
+             alt="Produce gathered in a kitchen crate">
+        {% if not demo %}
+        <p class="snap-placeholder" id="preview-placeholder" hidden>Choose a photo to preview it here.</p>
+        {% endif %}
+    </figure>
+</section>
+{% endblock %}

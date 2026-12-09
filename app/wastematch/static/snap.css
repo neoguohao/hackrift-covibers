@@ -1,0 +1,127 @@
+.snap-layout {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: clamp(1.25rem, 4vw, 3rem);
+    padding-block: clamp(2rem, 5vw, 4rem);
+}
+
+.snap-panel,
+.snap-preview {
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+    background: #fffdf6;
+}
+
+.snap-panel {
+    padding: clamp(1.25rem, 3vw, 2.5rem);
+}
+
+.snap-panel h1 {
+    font-size: clamp(3rem, 6vw, 5rem);
+}
+
+.snap-form,
+.snap-field {
+    display: grid;
+    gap: 0.5rem;
+}
+
+.snap-form {
+    gap: 1.25rem;
+}
+
+.snap-form .button {
+    justify-self: start;
+}
+
+.snap-source {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.snap-source legend,
+.snap-field label,
+.snap-preview figcaption {
+    font-weight: 650;
+}
+
+.snap-field input {
+    width: 100%;
+    min-width: 0;
+    padding: 0.55rem 0.75rem;
+    border: 1px solid #768573;
+    border-radius: 0.45rem;
+    background: white;
+    color: var(--ink);
+    font: inherit;
+}
+
+.snap-help {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+
+.snap-notice {
+    margin-block: 1rem;
+    padding: 0.75rem 1rem;
+    border-left: 3px solid var(--leaf);
+    border-radius: 0.25rem;
+    background: var(--lime);
+}
+
+.snap-notice p {
+    margin: 0.25rem 0 0;
+}
+
+.snap-error {
+    border-color: #875122;
+    background: #f7ebda;
+}
+
+.snap-preview {
+    min-width: 0;
+    margin: 0;
+    padding: 1rem;
+}
+
+.snap-preview figcaption {
+    margin-bottom: 0.75rem;
+}
+
+.snap-preview img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    border-radius: 0.65rem;
+    object-fit: contain;
+    background: var(--canvas);
+}
+
+.snap-placeholder {
+    display: grid;
+    place-items: center;
+    min-height: 10rem;
+    margin: 0;
+    padding: 1rem;
+    border: 1px dashed var(--line);
+    border-radius: 0.65rem;
+    color: var(--muted);
+    text-align: center;
+}
+
+.snap-layout [hidden] {
+    display: none;
+}
+
+@media (max-width: 48rem) {
+    .snap-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

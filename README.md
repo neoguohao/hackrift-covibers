@@ -22,13 +22,21 @@ Use **Log in** or **Sign up** on the landing page. Successful login opens **My a
 
 ## Try the demo
 
-Choose **Try Demo** on the home, login or signup page to start a guest session. The demo page shows which features are still in development. Choose **Exit Demo** to return to the public home page before logging in or signing up. If a registered session expires, start demo access from a fresh page. Demo access uses the existing `FLASK_SECRET_KEY` and needs no Supabase account, additional environment variables or database setup.
+Choose **Try Demo** on the home, login or signup page to start a guest session. Choose **Open Snap** to try the bundled sample photo. Choose **Exit Demo** to return to the public home page before logging in or signing up. If a registered session expires, start demo access from a fresh page. Demo access uses the existing `FLASK_SECRET_KEY` and needs no Supabase account, additional environment variables or database setup.
 
 Demo sessions expire one hour after creation. Each has its own opaque handle in the existing server-side session store and carries no Supabase token. Demo entry and logout are CSRF-protected POST requests. Registered account routes still require a Supabase-verified identity. The app can use the server-side `is_demo_session()` check in future demo routes to select fixture data and keep guest access separate from registered users' data.
 
+## Log waste with Snap
+
+Open **Snap** from **My Account** or the demo page. Registered users can upload a JPEG or PNG and preview it in their browser, or choose the bundled sample photo. Demo guests use the bundled sample. Enter a weight greater than 0 kg and up to 1,000 kg, then choose **Analyse waste**.
+
+The sample always uses simulated recognition. Registered uploads follow the configured recognition mode. Genuine recognition sends the photo to Google Gemini. Snap accepts at most 5 MiB of image data and allows an additional 64 KiB for the multipart form. The authentication request limit stays at 64 KiB.
+
+The confirmation shows whether the photo was analysed, simulated, or unavailable. Snap keeps only the latest weight and recognition result in the existing server-side SQLite session database. This draft is available only to the active session, expires with it and is deleted on logout. Uploaded photos are processed for the request and discarded. The full result, manual category selection and retake workflow are planned for Stage 2E.
+
 ## Configure photo recognition
 
-The recognition service is available to Python callers as `app.wastematch.ai.analyse_photo(image_bytes, mime_type="image/jpeg")` inside a Flask application context. Snap has no upload page yet. Set these values in the local `.env` or in Render's Environment settings. Process settings take precedence.
+Snap uses `app.wastematch.ai.analyse_photo(image_bytes, mime_type="image/jpeg")` for registered uploads inside a Flask application context. Set these values in the local `.env` or in Render's Environment settings. Process settings take precedence.
 
 | Setting | Purpose |
 | --- | --- |
@@ -44,7 +52,7 @@ Every result contains `waste_type`, `contaminants`, `clean_enough`, `tip`, `ai_o
 
 The current labels cover coffee grounds, bread, okara, spent grain, fruit and vegetables, mixed cooked food and a single non-food category. The team should agree on recyclable material categories before using these labels for matching. `match_recyclers` and `build_pools` are inherited stubs with fixed example data.
 
-A future Snap POST route must verify the user with `login_required` and explicitly apply CSRF protection to its blueprint before recognition. Set a request-specific multipart body limit before reading the form (allowing for multipart overhead), enforce the 5 MiB file limit while reading, and report validation errors to the user. Keep the existing 64 KiB global limit for authentication forms. Explain that real and auto modes send the photo to Gemini before users submit it.
+Snap verifies registered users with `login_required`, checks demo sessions server-side and applies CSRF protection to submissions. Stage 2E can use `get_snap_draft()` after the same access checks to retrieve the weight and result for the current session. Handle missing or expired drafts and preserve the `source` label. A retake will require a new photo selection.
 
 ## Configure Supabase
 

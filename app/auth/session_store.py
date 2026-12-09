@@ -2,8 +2,10 @@
 
 import base64
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 import hashlib
 import hmac
+import json
 from pathlib import Path
 import secrets
 import sqlite3
@@ -12,9 +14,17 @@ import time
 from cryptography.fernet import Fernet, InvalidToken
 from flask import current_app, session
 
+from ..wastematch.contracts import RecognitionResult
+
 # Registered sessions always store a nonempty Fernet token.
 _DEMO_TOKEN = b""
 _SESSION_SECONDS = 3600
+
+
+@dataclass(frozen=True)
+class SnapDraft:
+    weight_kg: float
+    recognition: RecognitionResult
 
 
 def _cipher() -> Fernet:
@@ -28,11 +38,51 @@ def _database():
     path = Path(current_app.instance_path)
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     with closing(sqlite3.connect(path / "auth-sessions.sqlite3")) as db, db:
+        db.execute("PRAGMA foreign_keys = ON")
         db.execute(
             "CREATE TABLE IF NOT EXISTS sessions "
             "(id TEXT PRIMARY KEY, token BLOB NOT NULL, expires INTEGER NOT NULL)"
         )
         yield db
+
+
+@contextmanager
+def _snap_database():
+    with _database() as db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS snap_drafts ("
+            "session_id TEXT PRIMARY KEY NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, "
+            "weight_kg REAL NOT NULL, recognition TEXT NOT NULL)"
+        )
+        yield db
+
+
+def save_snap_draft(draft: SnapDraft) -> bool:
+    """Replace the current session's draft only while the session is active."""
+    if "sid" not in session:
+        return False
+    with _snap_database() as db:
+        cursor = db.execute(
+            "INSERT INTO snap_drafts (session_id, weight_kg, recognition) "
+            "SELECT id, ?, ? FROM sessions WHERE id = ? AND expires > ? "
+            "ON CONFLICT(session_id) DO UPDATE SET weight_kg = excluded.weight_kg, "
+            "recognition = excluded.recognition",
+            (draft.weight_kg, json.dumps(draft.recognition), _digest(session["sid"]), int(time.time())),
+        )
+        return cursor.rowcount == 1
+
+
+def get_snap_draft() -> SnapDraft | None:
+    """Read the active session's latest draft without accepting a client-supplied ID."""
+    if "sid" not in session:
+        return None
+    with _snap_database() as db:
+        row = db.execute(
+            "SELECT weight_kg, recognition FROM snap_drafts JOIN sessions "
+            "ON snap_drafts.session_id = sessions.id WHERE sessions.id = ? AND expires > ?",
+            (_digest(session["sid"]), int(time.time())),
+        ).fetchone()
+    return SnapDraft(row[0], json.loads(row[1])) if row else None
 
 
 def _digest(handle: str) -> str:

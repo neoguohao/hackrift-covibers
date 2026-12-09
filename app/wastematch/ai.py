@@ -88,6 +88,12 @@ def _demo(image_bytes) -> RecognitionResult:
     }
 
 
+def analyse_mock_photo(image_bytes: bytes) -> RecognitionResult:
+    """Validate a demo image and recognise it without contacting Gemini."""
+    _validate_image(image_bytes)
+    return _demo(image_bytes)
+
+
 async def _generate(key, model, image_bytes, mime):
     options = types.HttpOptions(
         timeout=int(REQUEST_SECONDS * 1000), retry_options=types.HttpRetryOptions(attempts=1),
