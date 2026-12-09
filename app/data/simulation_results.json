@@ -1,0 +1,88 @@
+{
+  "label": "Simulated data",
+  "period": "2026-11-23 to 2026-12-06 (2 weeks)",
+  "pooling_used": "reference (d)",
+  "outlets": 25,
+  "clean_kg_logged": 2315.7,
+  "kg_recycled_alone": 185.3,
+  "kg_recycled_pooled": 2242.8,
+  "outlets_recycling_alone_per_week": 0.5,
+  "outlets_recycling_pooled_per_week": 24.0,
+  "pickups_per_week_alone": 25.0,
+  "pickups_per_week_pooled": 6.5,
+  "cost_alone_sgd": 4260.0,
+  "cost_pooled_sgd": 1200.0,
+  "avg_cost_per_outlet_per_pickup_alone_sgd": 88.75,
+  "avg_cost_per_outlet_per_pickup_pooled_sgd": 25.0,
+  "saving_pct": 71.8,
+  "example_cost_split": [
+    {
+      "outlet": "O01",
+      "kg": 27.1,
+      "share": 0.2116,
+      "cost_sgd": 17.99,
+      "basis": "kg"
+    },
+    {
+      "outlet": "O02",
+      "kg": 20.2,
+      "share": 0.1577,
+      "cost_sgd": 13.4,
+      "basis": "kg"
+    },
+    {
+      "outlet": "O07",
+      "kg": 13.4,
+      "share": 0.1046,
+      "cost_sgd": 8.89,
+      "basis": "kg"
+    },
+    {
+      "outlet": "O03",
+      "kg": 19.7,
+      "share": 0.1538,
+      "cost_sgd": 13.07,
+      "basis": "kg"
+    },
+    {
+      "outlet": "O09",
+      "kg": 26.2,
+      "share": 0.2045,
+      "cost_sgd": 17.38,
+      "basis": "kg"
+    },
+    {
+      "outlet": "O04",
+      "kg": 21.5,
+      "share": 0.1678,
+      "cost_sgd": 14.27,
+      "basis": "kg"
+    }
+  ],
+  "weekly": [
+    {
+      "week": 48,
+      "clean_kg_logged": 1154.0,
+      "kg_recycled_alone": 0.0,
+      "kg_recycled_pooled": 1154.0,
+      "outlets_recycling_alone": 0,
+      "outlets_recycling_pooled": 25,
+      "pickups_alone": 25,
+      "pickups_pooled": 7,
+      "cost_alone_sgd": 2210.0,
+      "cost_pooled_sgd": 640.0
+    },
+    {
+      "week": 49,
+      "clean_kg_logged": 1161.7,
+      "kg_recycled_alone": 185.3,
+      "kg_recycled_pooled": 1088.8,
+      "outlets_recycling_alone": 1,
+      "outlets_recycling_pooled": 23,
+      "pickups_alone": 25,
+      "pickups_pooled": 6,
+      "cost_alone_sgd": 2050.0,
+      "cost_pooled_sgd": 560.0
+    }
+  ]
+}
