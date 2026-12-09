@@ -3,8 +3,8 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="PrepCast and WasteMatch bring food waste prevention, redistribution and recovery together for Singapore’s food and beverage businesses.">
-    <title>{% block title %}PrepCast &amp; WasteMatch{% endblock %}</title>
+    <meta name="description" content="WasteMatch is a proof of concept for identifying recyclable waste, finding recyclers and arranging shared collection for Singapore’s food and beverage businesses.">
+    <title>{% block title %}WasteMatch{% endblock %}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/site.css') }}">
     {% block extra_head %}{% endblock %}
 </head>
@@ -14,7 +14,7 @@
         <div class="container header-inner">
             <a class="brand" href="{{ url_for('pages.home') }}">
                 <span class="brand-mark" aria-hidden="true"></span>
-                <span>PrepCast <span class="brand-plus">+</span> WasteMatch</span>
+                <span>WasteMatch</span>
             </a>
             {% block navigation %}{% endblock %}
         </div>
@@ -26,7 +26,7 @@
 
     <footer class="site-footer">
         <div class="container footer-inner">
-            <span class="brand">PrepCast <span class="brand-plus">+</span> WasteMatch</span>
+            <span class="brand">WasteMatch</span>
             <span>For Singapore’s food and beverage businesses</span>
         </div>
     </footer>

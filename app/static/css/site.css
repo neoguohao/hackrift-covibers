@@ -78,10 +78,6 @@ a {
     background: var(--leaf);
 }
 
-.brand-plus {
-    color: var(--leaf);
-}
-
 .site-nav {
     display: flex;
     flex-wrap: wrap;
@@ -135,13 +131,6 @@ a.brand:hover {
     text-transform: uppercase;
 }
 
-.status-dot {
-    width: 0.5rem;
-    height: 0.5rem;
-    border-radius: 50%;
-    background: currentColor;
-}
-
 h1,
 h2 {
     margin: 0;
@@ -155,8 +144,8 @@ h1 {
     font-size: clamp(3.25rem, 6.9vw, 6.35rem);
 }
 
-h1 em {
-    color: var(--leaf);
+.hero h1 {
+    font-size: clamp(2.75rem, 5.25vw, 5rem);
 }
 
 .hero-intro {
@@ -198,17 +187,13 @@ h1 em {
     background: var(--line);
 }
 
-.approach {
+.workflow {
     padding-block: clamp(3rem, 6vw, 5.5rem);
     background: var(--forest);
     color: var(--canvas);
 }
 
-.approach .eyebrow {
-    color: var(--lime);
-}
-
-.approach:focus-visible,
+.workflow:focus-visible,
 main:focus-visible {
     outline-offset: -4px;
 }
@@ -218,50 +203,39 @@ h2 {
     font-size: clamp(2.25rem, 5vw, 4rem);
 }
 
-.objectives {
+.features {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1rem;
     margin-top: 2rem;
 }
 
-.objective {
+.feature {
     padding: clamp(1.25rem, 3vw, 2rem);
     border-radius: 0.75rem;
     background: var(--card);
     color: var(--ink);
 }
 
-.objective-prevention {
+.feature-snap {
     --card: #e7edcc;
 }
 
-.objective-redistribution {
+.feature-match {
     --card: #e2eee4;
 }
 
-.objective-recovery {
+.feature-pool {
     --card: #f6e7cf;
 }
 
-.objective-icon {
-    display: grid;
-    width: 2.5rem;
-    aspect-ratio: 1;
-    place-items: center;
-    border: 1px solid var(--leaf);
-    border-radius: 50%;
-    color: var(--leaf);
-    font-size: 1.25rem;
-}
-
-.objective h3 {
-    margin: 1rem 0 0.375rem;
+.feature h3 {
+    margin: 0 0 0.375rem;
     font-size: 1.25rem;
     line-height: 1.2;
 }
 
-.objective p {
+.feature p {
     margin: 0;
     color: var(--muted);
 }
@@ -277,7 +251,7 @@ h2 {
 
 @media (max-width: 48rem) {
     .hero,
-    .objectives {
+    .features {
         grid-template-columns: 1fr;
     }
 }

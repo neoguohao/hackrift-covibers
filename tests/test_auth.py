@@ -39,6 +39,8 @@ def test_auth_form_displays_labelled_fields_and_csrf_protection(
     assert response.status_code == 200
     assert "form-action 'self'" in response.headers["Content-Security-Policy"]
     html = response.get_data(as_text=True)
+    assert f"<title>{'Log in' if path == '/login' else 'Sign up'} | WasteMatch</title>" in html
+    assert 'class="brand" href="/"' in html
     assert 'type="hidden" name="csrf_token"' in html
     assert f'href="{alternate_path}"' in html
     assert 'type="submit" disabled' not in html

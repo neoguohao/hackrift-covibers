@@ -73,6 +73,7 @@ def test_login_verifies_identity_and_logout_invalidates_old_cookie(client, provi
     with client.session_transaction() as state:
         assert set(state) == {"sid"}
     account = client.get("/account")
+    assert b"<title>My account | WasteMatch</title>" in account.data
     assert b"Sample Person" in account.data
     assert b"person@example.test" in account.data
     assert requests[-1].headers["Authorization"] == "Bearer offline-access"

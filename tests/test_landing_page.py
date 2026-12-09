@@ -11,17 +11,19 @@ def test_flask_cli_discovers_application() -> None:
     assert "pages.home" in result.output
 
 
-def test_landing_page_loads_and_introduces_all_objectives(client: FlaskClient) -> None:
+def test_landing_page_previews_the_wastematch_workflow(client: FlaskClient) -> None:
     response = client.get("/")
 
     assert response.status_code == 200
     assert response.mimetype == "text/html"
     html = response.get_data(as_text=True)
-    assert "PrepCast + WasteMatch" in html
-    assert 'id="approach"' in html
-    assert 'href="#approach"' in html
-    for objective in ("Prevention", "Redistribution", "Recovery"):
-        assert f"<h3>{objective}</h3>" in html
+    assert "<title>WasteMatch |" in html
+    assert "Hackrift 2026 proof of concept" in html
+    assert "simulated recognition and sample data" in html
+    assert 'id="how-it-works"' in html
+    assert html.count('href="#how-it-works"') == 2
+    for feature in ("Snap", "Match", "Pool"):
+        assert f"<h3>{feature}</h3>" in html
 
 
 @pytest.mark.parametrize(

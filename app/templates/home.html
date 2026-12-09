@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 
-{% block title %}PrepCast + WasteMatch | Food waste in Singapore’s F&amp;B sector{% endblock %}
+{% block title %}WasteMatch | Recycling for Singapore’s F&amp;B businesses{% endblock %}
 
 {% block navigation %}
 <nav class="site-nav" aria-label="Main navigation">
-    <a class="nav-link" href="#approach">Our approach <span aria-hidden="true">↘</span></a>
+    <a class="nav-link" href="#how-it-works">How it works <span aria-hidden="true">↘</span></a>
     {% if session.get('sid') %}
     <a class="nav-link" href="{{ url_for('auth.account') }}">My account</a>
     {% include "auth/_logout.html" %}
@@ -18,34 +18,31 @@
 {% block content %}
 <section class="hero container" aria-labelledby="hero-title">
     <div class="hero-copy">
-        <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> For Singapore’s F&amp;B sector</p>
-        <h1 id="hero-title">Good food.<br><em>Less waste.</em></h1>
-        <p class="hero-intro">PrepCast and WasteMatch bring food waste prevention, redistribution and recovery together for Singapore’s kitchens.</p>
-        <a class="button" href="#approach">Explore the approach <span aria-hidden="true">↓</span></a>
+        <p class="eyebrow">Hackrift 2026 proof of concept</p>
+        <h1 id="hero-title">Find a recycler for your business waste</h1>
+        <p class="hero-intro">WasteMatch is designed to help Singapore’s food and beverage businesses identify recyclable waste, find suitable recyclers and share collections with nearby businesses.</p>
+        <a class="button" href="#how-it-works">Explore Snap, Match and Pool <span aria-hidden="true">↓</span></a>
     </div>
     <img class="hero-photo" src="{{ url_for('static', filename='images/kitchen-produce.jpg') }}"
          width="1448" height="1086" alt="A kitchen worker sorting bok choy, carrots, radishes and limes into a wooden crate">
 </section>
 
-<section class="approach" id="approach" aria-labelledby="approach-title" tabindex="-1">
+<section class="workflow" id="how-it-works" aria-labelledby="workflow-title" tabindex="-1">
     <div class="container">
-        <p class="eyebrow">Our approach</p>
-        <h2 id="approach-title">Three ways to keep food in use</h2>
-        <div class="objectives">
-            <article class="objective objective-prevention">
-                <span class="objective-icon" aria-hidden="true">↗</span>
-                <h3>Prevention</h3>
-                <p>Plan purchasing and prep around expected demand so less surplus is created in the first place.</p>
+        <h2 id="workflow-title">How WasteMatch would work</h2>
+        <p>The planned demo will use simulated recognition and sample data.</p>
+        <div class="features">
+            <article class="feature feature-snap">
+                <h3>Snap</h3>
+                <p>Upload a photo of waste for simulated AI-assisted identification.</p>
             </article>
-            <article class="objective objective-redistribution">
-                <span class="objective-icon" aria-hidden="true">⇄</span>
-                <h3>Redistribution</h3>
-                <p>Get safe, edible surplus to community organisations and people who can use it.</p>
+            <article class="feature feature-match">
+                <h3>Match</h3>
+                <p>Discover suitable recycling partners based on the waste category.</p>
             </article>
-            <article class="objective objective-recovery">
-                <span class="objective-icon" aria-hidden="true">↻</span>
-                <h3>Recovery</h3>
-                <p>Put unavoidable scraps to use through options such as composting and other food waste treatment.</p>
+            <article class="feature feature-pool">
+                <h3>Pool</h3>
+                <p>Combine waste from nearby businesses for shared collection.</p>
             </article>
         </div>
     </div>
