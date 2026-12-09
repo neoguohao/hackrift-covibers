@@ -10,12 +10,3 @@
 {% endblock %}
 
 {% block alternate %}New here? <a href="{{ url_for('auth.register') }}">Sign up</a>{% endblock %}
-
-{% block demo_access %}
-    {% if not session.get('sid') %}
-    <div class="auth-demo">
-        <p>Explore WasteMatch without creating an account.</p>
-        {% include "auth/_try_demo.html" %}
-    </div>
-    {% endif %}
-{% endblock %}

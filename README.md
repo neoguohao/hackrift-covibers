@@ -20,7 +20,7 @@ Use **Log in** or **Sign up** on the landing page. Successful login opens **My a
 
 ## Try the demo
 
-Choose **Try Demo** on the home or login page to start a guest session. The demo preview links to the Snap, Match and Pool overview. Choose **Log out** to return to the public home page. Demo access uses the existing `FLASK_SECRET_KEY` and needs no Supabase account, additional environment variables or database setup.
+Choose **Try Demo** on the home, login or signup page to start a guest session. The demo page shows which features are still in development. Choose **Exit Demo** to return to the public home page before logging in or signing up. If a registered session expires, start demo access from a fresh page. Demo access uses the existing `FLASK_SECRET_KEY` and needs no Supabase account, additional environment variables or database setup.
 
 Demo sessions expire one hour after creation. Each has its own opaque handle in the existing server-side session store and carries no Supabase token. Demo entry and logout are CSRF-protected POST requests. Registered account routes still require a Supabase-verified identity. The app can use the server-side `is_demo_session()` check in future demo routes to select fixture data and keep guest access separate from registered users' data.
 

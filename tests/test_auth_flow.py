@@ -211,11 +211,13 @@ def enter_demo(client, entry="/"):
     assert (response.status_code, response.location) == (303, "/demo")
 
 
-@pytest.mark.parametrize("entry", ["/", "/login"])
+@pytest.mark.parametrize("entry", ["/", "/login", "/register"])
 def test_try_demo_starts_restricted_guest_session(client, provider, entry):
     response = client.get(entry)
     assert b'<form method="post" action="/demo">' in response.data
     assert b"Try Demo" in response.data
+    assert b'href="/login"' in response.data and b'href="/register"' in response.data
+    assert b"Exit Demo" not in response.data and b"Log out" not in response.data
     assert response.headers["Cache-Control"] == "no-store"
     assert client.get("/demo").location == "/"
     with client.session_transaction() as state:
@@ -227,8 +229,14 @@ def test_try_demo_starts_restricted_guest_session(client, provider, entry):
     page = client.get("/demo")
     assert page.status_code == 200
     assert b'<h1 id="demo-title">Demo session</h1>' in page.data
-    assert b"Demo session" in client.get("/").data
-    assert client.get("/account").location == "/login"
+    assert b"still in development" in page.data
+    assert b'href="/#how-it-works"' not in page.data
+    for view in (page, client.get("/")):
+        assert b"Demo session" in view.data
+        assert b"Exit Demo" in view.data
+        for private_or_anonymous in (b"Log out", b"My Account", b"Try Demo", b"Log in", b"Sign up"):
+            assert private_or_anonymous not in view.data
+    assert client.get("/account").location == "/demo"
     assert provider[1] == []
 
 
@@ -239,6 +247,7 @@ def test_separate_demo_sessions_and_logout(client, provider):
     cookie = client.get_cookie("session").value
     assert other.get_cookie("session").value != cookie
     token = csrf(client, "/demo")
+    assert client.get("/logout").status_code == 405
     assert client.post("/logout", data={"csrf_token": csrf(other, "/demo")}).status_code == 400
     assert client.get("/demo").status_code == 200
     result = client.post("/logout", data={"csrf_token": token})
@@ -279,24 +288,54 @@ def test_demo_and_registered_sessions_cannot_replace_each_other(client, provider
     with client.session_transaction() as state:
         registered_handle = state["sid"]
     enter_demo(guest)
-    assert guest.get("/account").location == "/login"
+    assert guest.get("/account").location == "/demo"
     assert b"person@example.test" not in guest.get("/demo").data
-    assert client.get("/demo").location == "/"
-    result = client.post("/demo", data={"csrf_token": csrf(client, "/")})
+    assert client.get("/demo").location == "/account"
+    token = csrf(client, "/")
+    result = client.post("/demo", data={"csrf_token": token})
     assert result.location == "/account"
+    for route in ("/login", "/register"):
+        assert client.get(route).location == "/account"
+        assert client.post(route, data={**FORM, "csrf_token": token}).location == "/account"
     with client.session_transaction() as state:
         assert state["sid"] == registered_handle
-    assert b"person@example.test" in client.get("/account").data
+    account = client.get("/account")
+    assert b"person@example.test" in account.data
+    for view in (account, client.get("/")):
+        assert b"My Account" in view.data and b"Log out" in view.data
+        for guest_or_anonymous in (b"Demo session", b"Exit Demo", b"Try Demo", b"Log in", b"Sign up"):
+            assert guest_or_anonymous not in view.data
     assert guest.get("/demo").status_code == 200
     assert [request.url.path.rsplit("/", 1)[-1] for request in requests] == ["token", "user"]
 
 
-def test_login_from_demo_replaces_the_guest_session(client, provider):
+def test_demo_guest_exits_before_registering_or_logging_in(client, provider):
     enter_demo(client)
     demo_cookie = client.get_cookie("session").value
+    token = csrf(client, "/demo")
+    for route in ("/login", "/register"):
+        assert client.get(route).location == "/demo"
+        assert client.post(route, data={**FORM, "csrf_token": token}).location == "/demo"
+    assert not provider[1]
+    assert client.post("/logout", data={"csrf_token": token}).location == "/"
     provider[0].extend([("token", 200, tokens()), ("user", 200, USER)])
     assert submit(client, "/login").location == "/account"
     assert b"person@example.test" in client.get("/account").data
     client.set_cookie("session", demo_cookie)
     assert client.get("/demo").location == "/"
     assert client.get("/account").location == "/login"
+
+
+def test_stale_registered_form_cannot_start_demo_after_expiry(client, provider, monkeypatch):
+    now = int(time.time())
+    monkeypatch.setattr(session_store, "time", SimpleNamespace(time=lambda: now))
+    provider[0].append(("token", 200, tokens()))
+    submit(client, "/login")
+    token = csrf(client, "/")
+    now += 3601
+    response = client.post("/demo", data={"csrf_token": token})
+    assert (response.status_code, response.location) == (303, "/")
+    with client.session_transaction() as state:
+        assert "sid" not in state
+    assert b"Try Demo" in client.get("/login").data
+    enter_demo(client)

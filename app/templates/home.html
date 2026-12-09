@@ -2,23 +2,6 @@
 
 {% block title %}WasteMatch | Recycling for Singapore’s F&amp;B businesses{% endblock %}
 
-{% block navigation %}
-<nav class="site-nav" aria-label="Main navigation">
-    <a class="nav-link" href="#how-it-works">How it works <span aria-hidden="true">↘</span></a>
-    {% if session.get('sid') %}
-    {% if demo_active %}
-    <a class="nav-link" href="{{ url_for('auth.demo') }}">Demo session</a>
-    {% else %}
-    <a class="nav-link" href="{{ url_for('auth.account') }}">My account</a>
-    {% endif %}
-    {% include "auth/_logout.html" %}
-    {% else %}
-    <a class="nav-link" href="{{ url_for('auth.login') }}">Log in</a>
-    <a class="nav-link nav-signup" href="{{ url_for('auth.register') }}">Sign up</a>
-    {% endif %}
-</nav>
-{% endblock %}
-
 {% block content %}
 <section class="hero container" aria-labelledby="hero-title">
     <div class="hero-copy">
@@ -26,7 +9,7 @@
         <h1 id="hero-title">Find a recycler for your business waste</h1>
         <p class="hero-intro">WasteMatch is designed to help Singapore’s food and beverage businesses identify recyclable waste, find suitable recyclers and share collections with nearby businesses.</p>
         <div class="hero-actions">
-            {% if config.SECRET_KEY and not session.get('sid') %}
+            {% if demo_available and session_kind == "anonymous" %}
             {% include "auth/_try_demo.html" %}
             {% endif %}
             <a class="button button-secondary" href="#how-it-works">Explore Snap, Match and Pool <span aria-hidden="true">↓</span></a>

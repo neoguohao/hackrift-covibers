@@ -78,7 +78,18 @@ def is_demo_session() -> bool:
 
 
 def access_token() -> str | None:
+    return _registered_token(_active_token())
+
+
+def session_kind() -> str:
+    """Identify the local session for navigation without contacting Supabase."""
     token = _active_token()
+    if token == _DEMO_TOKEN:
+        return "demo"
+    return "registered" if _registered_token(token) else "anonymous"
+
+
+def _registered_token(token: bytes | None) -> str | None:
     if token is None or token == _DEMO_TOKEN:
         return None
     try:

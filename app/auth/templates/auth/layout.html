@@ -20,7 +20,10 @@
         </form>
 
         <p class="auth-alternate">{% block alternate %}{% endblock %}</p>
-        {% block demo_access %}{% endblock %}
+        <div class="auth-demo">
+            <p>Explore WasteMatch without creating an account.</p>
+            {% include "auth/_try_demo.html" %}
+        </div>
     </div>
     <img class="auth-photo" src="{{ url_for('static', filename='images/kitchen-produce.jpg') }}"
          width="1448" height="1086" alt="" loading="lazy">

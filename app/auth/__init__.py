@@ -11,7 +11,9 @@ from flask import (
 from supabase_auth.errors import AuthApiError, AuthError, AuthWeakPasswordError
 
 from ..supabase_client import get_supabase
-from .session_store import access_token, end_session, is_demo_session, start_demo_session, start_session
+from .session_store import (
+    access_token, end_session, is_demo_session, session_kind, start_demo_session, start_session,
+)
 
 auth = Blueprint("auth", __name__, template_folder="templates",
                  static_folder="static", static_url_path="/auth-assets")
@@ -47,7 +49,18 @@ def protect_auth_response(response: Response) -> Response:
     return response
 
 
+@auth.app_context_processor
+def session_navigation():
+    return {"session_kind": session_kind(), "demo_available": bool(current_app.secret_key)}
+
+
 def _auth_form(registering: bool):
+    kind = session_kind()
+    if kind == "registered":
+        return redirect(url_for("auth.account"), 303)
+    if kind == "demo":
+        return redirect(url_for("auth.demo"), 303)
+
     template = "auth/register.html" if registering else "auth/login.html"
     if request.method != "POST":
         return render_template(template)
@@ -132,6 +145,8 @@ def login_required(view):
     def protected(*args, **kwargs):
         token = access_token()
         if not token:
+            if is_demo_session():
+                return redirect(url_for("auth.demo"))
             return redirect(url_for("auth.login"))
         try:
             identity = get_supabase().auth.get_user(token)
@@ -157,16 +172,24 @@ def account():
 
 @auth.get("/demo")
 def demo():
-    if not is_demo_session():
+    kind = session_kind()
+    if kind == "registered":
+        return redirect(url_for("auth.account"))
+    if kind == "anonymous":
         return redirect(url_for("pages.home"))
     return render_template("auth/demo.html")
 
 
 @auth.post("/demo")
 def start_demo():
-    if access_token():
+    had_session = "sid" in session
+    kind = session_kind()
+    if kind == "registered":
         return redirect(url_for("auth.account"), 303)
-    if not is_demo_session():
+    if kind == "anonymous":
+        # An expired session requires a fresh visit and a deliberate demo entry.
+        if had_session:
+            return redirect(url_for("pages.home"), 303)
         start_demo_session()
     return redirect(url_for("auth.demo"), 303)
 

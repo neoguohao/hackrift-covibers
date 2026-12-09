@@ -7,11 +7,8 @@
 <section class="container auth-layout" aria-labelledby="demo-title">
     <div class="auth-panel">
         <h1 id="demo-title">Demo session</h1>
-        <p>You’re using WasteMatch as a guest. This session gives you access to the demo preview.</p>
-        <div class="demo-actions">
-            <a class="button button-secondary" href="{{ url_for('pages.home', _anchor='how-it-works') }}">Explore Snap, Match and Pool</a>
-            {% include "auth/_logout.html" %}
-        </div>
+        <p>You’re using WasteMatch as a guest.</p>
+        <p>Photo recognition, recycler matching and shared collection are still in development.</p>
     </div>
 </section>
 {% endblock %}
