@@ -1,5 +1,7 @@
 # WasteMatch
 
+See the [shared feature interfaces](docs/shared-interfaces.md) for output shapes, team responsibilities and Stage 2D integration requirements.
+
 WasteMatch is a Hackrift 2026 proof of concept for Singapore’s food and beverage businesses. The landing page previews Snap for simulated AI-assisted waste identification, Match for finding recyclers by waste category and Pool for sharing collection with nearby businesses. The planned demo uses sample data and requires no external AI API.
 
 ## Run locally

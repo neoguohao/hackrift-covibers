@@ -13,6 +13,8 @@ from google.genai import errors, types
 import httpx
 from PIL import Image
 
+from .contracts import WASTE_TYPES as AGREED_WASTE_TYPES, RecognitionResult
+
 logger = logging.getLogger(__name__)
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_EDGE = 4096
@@ -22,10 +24,7 @@ REQUEST_SECONDS = 4
 # Exact shipped kitchen-produce.jpg demo fixture.
 DEMO_SHA256 = "27c6bf54c67bcfb29b44b95525d7b59cf4d15a3dfff32e7676456a36e829ad57"
 
-WASTE_TYPES = [
-    "coffee_grounds", "bread", "okara", "spent_grain",
-    "fruit_veg", "cooked_mixed", "not_food",
-]
+WASTE_TYPES = list(AGREED_WASTE_TYPES)
 
 PROMPT = f"""You check photos of restaurant food-waste bins in Singapore.
 Reply only in JSON with these keys:
@@ -52,7 +51,7 @@ def _validate_image(image_bytes):
     return mime
 
 
-def _check_answer(raw_text):
+def _check_answer(raw_text) -> RecognitionResult:
     data = json.loads(raw_text)
     if not isinstance(data, dict) or data.get("waste_type") not in WASTE_TYPES:
         raise ValueError("Invalid category")
@@ -71,7 +70,7 @@ def _check_answer(raw_text):
     }
 
 
-def _unavailable(reason):
+def _unavailable(reason) -> RecognitionResult:
     return {
         "waste_type": "unknown", "contaminants": [], "clean_enough": False,
         "tip": f"{reason} Please choose the waste type manually.",
@@ -79,7 +78,7 @@ def _unavailable(reason):
     }
 
 
-def _demo(image_bytes):
+def _demo(image_bytes) -> RecognitionResult:
     if hashlib.sha256(image_bytes).hexdigest() != DEMO_SHA256:
         return _unavailable("No demo result for this image.")
     return {
