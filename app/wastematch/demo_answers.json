@@ -1,17 +1,11 @@
 {
-  "c48bc4b752a03b0b340366c65d97e7dea5e00ad9f921e8dfebe7fe97aec87a76": {
+  "4ec0c36bb7a77b08ccc7bfae4b16f6533a9f8e5aaf5042c7c7c9be534a528cc0": {
     "waste_type": "fruit_veg",
     "contaminants": [
       "plastic",
       "metal can"
     ],
     "clean_enough": false,
-    "tip": "Please remove the plastic wrapper and metal can from the fruit and vegetable waste."
-  },
-  "d8f056ea6b9dff85f1cad3e8e483f372274193c0b176438b6da558613f3d865d": {
-    "waste_type": "fruit_veg",
-    "contaminants": [],
-    "clean_enough": true,
-    "tip": "Great job keeping the fruit and vegetable scraps free of packaging!"
+    "tip": "Remove the plastic items and metal can from the fruit and vegetable waste."
   }
 }
