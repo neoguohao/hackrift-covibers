@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 import time
@@ -5,7 +6,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from flask import g
+from flask import g, session
 
 from app import create_app, supabase_client
 from app.auth import session_store
@@ -339,3 +340,85 @@ def test_stale_registered_form_cannot_start_demo_after_expiry(client, provider, 
         assert "sid" not in state
     assert b"Try Demo" in client.get("/login").data
     enter_demo(client)
+
+def test_snap_notice_precedes_upload_submission_and_matches_guest_access(client, provider):
+    pending, requests = provider
+    guest = client.application.test_client()
+    assert guest.post("/demo", data={"csrf_token": csrf(guest, "/")}).location == "/demo"
+    pending.append(("token", 200, tokens()))
+    assert submit(client, "/login").location == "/account"
+
+    pending.append(("user", 200, USER))
+    fixture_only = client.get("/snap").data
+    assert b"Photo uploads are disabled" in fixture_only
+    assert b"Google Gemini" not in fixture_only and b'type="file"' not in fixture_only
+
+    client.application.config.update(ALLOW_PHOTO_UPLOADS=True, RECOGNITION_MODE="gemini")
+    pending.append(("user", 200, USER))
+    live = client.get("/snap").data
+    assert b'type="file"' in live
+    assert live.index(b"Google Gemini for analysis") < live.index(b">Analyse waste</button>")
+    assert b"metadata removed" in live and b"identifiable people" in live
+
+    guest_page = guest.get("/snap").data
+    assert b"bundled sample photo and simulated recognition" in guest_page
+    assert b"Google Gemini" not in guest_page and b'type="file"' not in guest_page
+    assert [req.url.path for req in requests] == ["/auth/v1/token", "/auth/v1/user", "/auth/v1/user"]
+
+
+def test_session_start_sweeps_bounded_batch_and_cascades_drafts(client, monkeypatch):
+    app = client.application
+    monkeypatch.setattr(session_store, "_EXPIRED_SESSION_BATCH", 1)
+    monkeypatch.setattr(session_store, "time", SimpleNamespace(time=lambda: 100))
+    first, second = ("expired-with-booking", "expired-at-cutoff")
+    with app.test_request_context():
+        with session_store._snap_database() as db:
+            db.executemany("INSERT INTO sessions (id, token, expires) VALUES (?, ?, ?)", [
+                (session_store._digest(first), b"", 98),
+                (session_store._digest(second), b"", 100),
+            ])
+            db.executemany("INSERT INTO snap_drafts VALUES (?, ?, ?)", [
+                (session_store._digest(handle), 4.0, '{"personal_booking": {"simulated": true}}')
+                for handle in (first, second)
+            ])
+        session_store.start_demo_session()
+        with session_store._snap_database() as db:
+            rows = db.execute("SELECT session_id FROM snap_drafts").fetchall()
+            assert rows == [(session_store._digest(second),)]
+            assert not db.execute("SELECT id FROM sessions WHERE id = ?", (session_store._digest(first),)).fetchone()
+        session["sid"] = second
+        assert session_store.get_snap_draft() is None
+        assert session_store.is_demo_session() is False
+        assert "sid" not in session
+        with session_store._snap_database() as db:
+            assert db.execute("SELECT count(*) FROM snap_drafts").fetchone() == (0,)
+            assert db.execute("SELECT count(*) FROM sessions").fetchone() == (1,)
+
+
+def test_concurrent_session_cleanup_preserves_other_active_sessions(client):
+    app = client.application
+    with app.test_request_context():
+        session_store.start_session("offline-only", int(time.time()) + 60)
+        registered = session["sid"]
+        assert session_store.save_snap_draft(session_store.SnapDraft(4.0, {}))
+        with session_store._database() as db:
+            db.execute("INSERT INTO sessions (id, token, expires) VALUES (?, ?, ?)", ("stale", b"", 1))
+
+    def start_guest(_):
+        with app.test_request_context():
+            session_store.start_demo_session()
+            assert session_store.is_demo_session()
+            assert session_store.get_snap_draft() is None
+            return session["sid"]
+
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        assert len(set(workers.map(start_guest, range(4)))) == 4
+
+    with app.test_request_context():
+        session["sid"] = registered
+        assert session_store.access_token() == "offline-only"
+        assert session_store.get_snap_draft().weight_kg == 4.0
+        session_store.end_session()
+        with session_store._snap_database() as db:
+            assert db.execute("SELECT count(*) FROM snap_drafts").fetchone() == (0,)
+            assert db.execute("SELECT count(*) FROM sessions").fetchone() == (4,)
