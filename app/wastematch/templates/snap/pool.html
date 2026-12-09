@@ -22,6 +22,9 @@
         {% else %}
         {% if personal %}
         <p>Your confirmed {{ "%g" | format(personal.extra_kg) }} kg is included only in this personal simulation. No sample logs were changed.</p>
+        {% elif contribution_offer %}
+        <p>Your {{ "%g" | format(draft.weight_kg) }} kg for {{ associated.name }} has not been added to this pool.
+            Apply your simulated contribution below to see whether the combined weight meets the collection minimum.</p>
         {% else %}
         <p>Your {{ draft.weight_kg }} kg of {{ category_names[effective_category] | lower }} is separate from this group.
             No collection eligibility has been confirmed for your waste.</p>
@@ -46,7 +49,6 @@
         <form class="snap-form" method="post" action="{{ url_for('snap.confirm_contribution') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="contribution" value="{{ contribution_offer }}">
-            <p>Confirm {{ "%g" | format(draft.weight_kg) }} kg for {{ associated.name }} in the personal simulation.</p>
             <button class="button" type="submit">Apply simulated contribution</button>
         </form>
         {% endif %}
