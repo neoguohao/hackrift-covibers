@@ -727,7 +727,9 @@ def test_demo_walkthrough_from_landing_to_weekly_impact(client, offline_provider
         return response
 
     enter_demo(client)
-    snap = follow(client.get("/demo"), b"Open Snap")
+    guide = client.get("/demo")
+    assert b"10 kg" in guide.data and b"Apply your simulated contribution" in guide.data
+    snap = follow(guide, b"Open Snap")
     assert b"Use the fruit and vegetables sample photo" in snap.data
     assert b'name="photo"' not in snap.data
     assert b"Week 49" in client.get("/analytics/weekly").data
@@ -776,7 +778,10 @@ def test_independent_sample_booking_and_schedule_stay_isolated(client, offline_p
     assert sum(outlet["cost_sgd"] for outlet in pool["outlet_details"]) == pytest.approx(85)
     form = booking_form(sample)
     assert client.post("/pool/sample", data={**form, "csrf_token": "wrong"}).status_code == 400
-    assert client.post("/pool/sample", data={**form, "confirm": ""}).status_code == 400
+    rejected = client.post("/pool/sample", data={**form, "confirm": ""})
+    assert rejected.status_code == 400
+    assert b"No new booking was made" in rejected.data
+    assert b'href="/pool/sample">Review current pool</a>' in rejected.data
     assert client.post("/pool/sample", data={**form, "offer": "wrong"}).status_code == 400
     assert client.post("/pool/sample?pool=2", data=form).status_code == 404
     destination = "/collection/tracking"
@@ -960,7 +965,10 @@ def test_personal_collection_books_one_validated_snapshot(client, monkeypatch, o
         assert figure in preview
     assert map_data(client.get("/pool?view=dataset"))["total_kg"] == 72.9
     booking = booking_form(pool_page)
-    assert client.post("/pool", data={**booking, "offer": "invalid"}).status_code == 400
+    rejected = client.post("/pool", data={**booking, "offer": "invalid"})
+    assert rejected.status_code == 400
+    assert b'href="/pool">Review current pool</a>' in rejected.data
+    assert b'href="#pool-booking">Review simulated booking</a>' in pool_page.data
     assert client.post("/pool?view=dataset", data=booking).status_code == 400
     assert client.post("/pool", data={**booking, "confirm": ""}).status_code == 400
     for _ in range(2):

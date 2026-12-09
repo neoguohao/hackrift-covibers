@@ -264,7 +264,8 @@ def _booking_offer(scenario, period, contribution=None):
 
 def _confirm_booking(view, offer, draft=None):
     if not offer or request.form.get("offer") != offer or request.form.get("confirm") != "yes":
-        abort(400, "Review an eligible sample pool and confirm the simulated booking.")
+        retry_url = url_for("snap.sample_collection") if draft is None else url_for("snap.pool")
+        return render_template("snap/collection_changed.html", retry_url=retry_url), 400
     scenario = view["scenario"]
     if view.get("personal"):
         snapshot = {
@@ -272,7 +273,7 @@ def _confirm_booking(view, offer, draft=None):
             "personal": view["personal"], "summary": impact_summary([scenario]),
         }
         if not save_collection_state(draft.revision, draft.contribution, booking=snapshot):
-            abort(409, "This submission changed. Return to Pool and confirm it again.")
+            return render_template("snap/collection_changed.html", retry_url=url_for("snap.pool")), 409
         booking = {"personal": True, "offer": offer}
     else:
         booking = {"category": scenario["waste_type"], "pool": view["selection"]["pool"], "offer": offer}

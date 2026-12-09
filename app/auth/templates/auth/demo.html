@@ -4,20 +4,23 @@
     <link rel="stylesheet" href="{{ url_for('auth.static', filename='auth.css') }}">
 {% endblock %}
 {% block content %}
-<section class="container auth-layout" aria-labelledby="demo-title">
+<section class="container auth-layout auth-layout-single" aria-labelledby="demo-title">
     <div class="auth-panel">
         <h1 id="demo-title">Demo session</h1>
         <p>You’re using WasteMatch as a guest. The bundled produce photo uses simulated recognition.</p>
         <ol>
-            <li>Open Snap, select the fruit and vegetables sample, and enter a weight in kilograms.</li>
-            <li>Analyse the photo, then choose <strong>Find matching recyclers</strong> and <strong>Explore collection pools</strong>.</li>
-            <li>Open <strong>View analytics</strong> to see the group’s collection shortfall. Choose <strong>View weekly impact</strong> for the seven-day comparison.</li>
+            <li>Keep <strong>Teck Lim Juice Bar</strong> as your sample outlet. Open Snap, select the produce photo, and enter <strong>10 kg</strong>.</li>
+            <li>Analyse the photo, find matching recyclers, and explore collection pools. The sample group starts below its collection minimum.</li>
+            <li>Apply your simulated contribution, then book the shared pickup. Play the simulated tracking and open <strong>View booked impact</strong> to see how the fee is split by weight.</li>
         </ol>
-        <a class="button" href="{{ url_for('snap.index') }}">Open Snap</a>
-        <a class="button button-secondary" href="{{ url_for('snap.sample_collection') }}">Try a qualifying collection sample</a>
-        {% if session.get('collection_booking') %}
-        <a class="button button-secondary" href="{{ url_for('snap.tracking') }}">View simulated tracking</a>
-        {% endif %}
+        <p><strong>Weekly impact</strong> compares separate and shared collection across a fictional dataset. Your demo contribution stays in your personal simulation.</p>
+        <div class="page-actions">
+            <a class="button" href="{{ url_for('snap.index') }}">Open Snap</a>
+            <a class="button button-secondary" href="{{ url_for('snap.sample_collection') }}">Try a qualifying collection sample</a>
+            {% if session.get('collection_booking') %}
+            <a class="button button-secondary" href="{{ url_for('snap.tracking') }}">View simulated tracking</a>
+            {% endif %}
+        </div>
     </div>
 </section>
 {% endblock %}

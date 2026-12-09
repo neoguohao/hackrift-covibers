@@ -32,7 +32,12 @@
         {% else %}
         <p>There’s no result in this session. Analyse a photo in Snap to see a result here.</p>
         {% endif %}
-        <a class="button button-secondary snap-result-action" href="{{ url_for('snap.index') }}">{{ "Retake or replace photo" if draft else "Go to Snap" }}</a>
+        <div class="page-actions snap-result-action">
+            {% if draft and not non_food and effective_category %}
+            <a class="button" href="{{ url_for('snap.match') }}">Find matching recyclers</a>
+            {% endif %}
+            <a class="button button-secondary" href="{{ url_for('snap.index') }}">{{ "Retake or replace photo" if draft else "Go to Snap" }}</a>
+        </div>
     </div>
     {% if draft and non_food %}
     <div class="snap-panel">
@@ -76,9 +81,6 @@
             {% endif %}
             <button class="button button-secondary" type="submit">Confirm category</button>
         </form>
-        {% if effective_category %}
-        <a class="button snap-result-action" href="{{ url_for('snap.match') }}">Find matching recyclers</a>
-        {% endif %}
     </div>
     {% endif %}
 </section>

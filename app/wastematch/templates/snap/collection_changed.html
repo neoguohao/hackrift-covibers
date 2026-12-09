@@ -7,8 +7,13 @@
 <section class="container snap-layout snap-subpage" aria-labelledby="collection-changed-title">
     <div class="snap-panel">
         <h1 id="collection-changed-title">Review your simulated booking</h1>
+        {% if retry_url %}
+        <p>No new booking was made. Review the current sample weight and fee, then confirm the simulated booking again.</p>
+        <a class="button" href="{{ retry_url }}">Review current pool</a>
+        {% else %}
         <p>There is no active booked personal simulation for this submission. Return to Pool to review and confirm the current scenario.</p>
         <a class="button" href="{{ url_for('snap.pool') }}">Back to Pool</a>
+        {% endif %}
     </div>
 </section>
 {% endblock %}

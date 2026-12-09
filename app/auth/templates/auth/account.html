@@ -4,7 +4,7 @@
     <link rel="stylesheet" href="{{ url_for('auth.static', filename='auth.css') }}">
 {% endblock %}
 {% block content %}
-<section class="container auth-layout" aria-labelledby="account-title">
+<section class="container auth-layout auth-layout-single" aria-labelledby="account-title">
     <div class="auth-panel">
         <h1 id="account-title">My account</h1>
         <p>{{ user.user_metadata.get('full_name', '') }}</p>

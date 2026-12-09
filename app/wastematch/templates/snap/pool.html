@@ -34,8 +34,6 @@
         {% if category_changed %}
         <p class="snap-help">The original assessment may not apply to the category you confirmed.</p>
         {% endif %}
-        <a class="button button-secondary" href="{{ url_for('snap.match') }}">Back to Match</a>
-        <a class="button button-secondary" href="{{ url_for('snap.outlet') }}">Choose sample outlet</a>
         {% if associated and not walkthrough %}
         <p>Associated sample outlet: <strong>{{ associated.name }}</strong>.
             {% if not associated_pool %}This outlet has no matching pool for this waste category.
@@ -51,6 +49,15 @@
             <input type="hidden" name="contribution" value="{{ contribution_offer }}">
             <button class="button" type="submit">Apply simulated contribution</button>
         </form>
+        {% endif %}
+        {% if offer or not independent %}
+        <div class="page-actions snap-result-action">
+            {% if offer %}<a class="button" href="#pool-booking">Review simulated booking</a>{% endif %}
+            {% if not independent %}
+            <a class="button button-secondary" href="{{ url_for('snap.match') }}">Back to Match</a>
+            <a class="button button-secondary" href="{{ url_for('snap.outlet') }}">Choose sample outlet</a>
+            {% endif %}
+        </div>
         {% endif %}
         {% if groups and groups | length > 1 %}
         <nav aria-label="Collection opportunities"><ul>
@@ -106,7 +113,7 @@
         </ul>
         {% if not walkthrough and not scenario.ready %}<p>Fee shares illustrate the current weights. This group is below the collection minimum.</p>{% endif %}
         {% if offer %}
-        <form class="snap-form" method="post" action="{{ url_for('snap.sample_collection') if independent else url_for('snap.pool', **selection) }}">
+        <form id="pool-booking" class="snap-form" tabindex="-1" method="post" action="{{ url_for('snap.sample_collection') if independent else url_for('snap.pool', **selection) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="offer" value="{{ offer }}">
             <label><input type="checkbox" name="confirm" value="yes" required> Confirm a simulated booking for these fictional outlets.</label>

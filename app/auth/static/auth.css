@@ -7,6 +7,11 @@
     padding-block: clamp(2rem, 6vw, 5rem);
 }
 
+.auth-layout-single {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 44rem;
+}
+
 .auth-panel {
     padding: clamp(1.25rem, 4vw, 3rem);
     border: 1px solid var(--line);
