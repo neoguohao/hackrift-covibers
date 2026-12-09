@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "snap/_recognition.html" import source_label, assessment %}
+{% from "snap/_recognition.html" import source_label, category_provenance, assessment %}
 {% block title %}Recognition results | WasteMatch{% endblock %}
 {% block extra_head %}
     <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
@@ -45,10 +45,12 @@
         {% if source == "unavailable" %}
         <p>You can classify food waste yourself to explore sample recyclers. Contamination and cleanliness remain undetermined.</p>
         {% else %}
-        <p>The original recognition stays on record. Changing the category does not establish collection eligibility.</p>
+        <p>If the recognised category is correct, you can go straight to matching. Confirm saves your choice here. A correction keeps the original assessment on record and is for exploration only.</p>
         {% endif %}
         {% if manual_category %}
-        <p role="status">Selected manually: <strong>{{ category_names[manual_category] }}</strong> (user-provided, unverified)</p>
+        <p role="status">Selected manually: <strong>{{ category_names[manual_category] }}</strong>{{ category_provenance(source, manual_category) }}</p>
+        {% elif confirmed_unchanged %}
+        <p role="status">Confirmed as recognised: <strong>{{ category_names[effective_category] }}</strong>{{ category_provenance(source, manual_category) }}</p>
         {% endif %}
         <p>Category for matching: <strong>{{ category_names.get(effective_category, "Choose a category to continue") }}</strong></p>
         {% if demo %}

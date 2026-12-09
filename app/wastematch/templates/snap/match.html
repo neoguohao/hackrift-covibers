@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "snap/_recognition.html" import source_label, assessment %}
+{% from "snap/_recognition.html" import source_label, category_provenance, assessment %}
 {% block title %}Match | WasteMatch{% endblock %}
 {% block extra_head %}
     <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
@@ -15,10 +15,10 @@
         {% else %}
         <dl class="snap-result-details">
             <dt>Category for matching</dt>
-            <dd>{{ category_names.get(effective_category, "Unknown") }}{% if manual_category %} (user-provided, unverified){% endif %}</dd>
+            <dd>{{ category_names.get(effective_category, "Unknown") }}{{ category_provenance(source, manual_category) }}</dd>
             <dt>Waste weight</dt>
             <dd>{{ draft.weight_kg }} kg</dd>
-            <dt>Recognition source</dt>
+            <dt>Original recognition source</dt>
             <dd>{{ source_label(source) }}</dd>
             <dt>Original contamination assessment</dt>
             <dd>{{ assessment(draft.recognition, source) }}</dd>

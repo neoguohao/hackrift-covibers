@@ -356,7 +356,8 @@ def test_manual_override_keeps_original_contamination(client, category, source, 
     page = client.get("/match")
     assert b"Coffee grounds (user-provided, unverified)" in page.data
     assert b"A1 Environment" in page.data
-    assert assessment in page.data and b"may not apply" in page.data
+    assert assessment in page.data
+    assert (b"may not apply" in page.data) == (source == "gemini")
     assert b"No contamination indicated" not in page.data
 
 
@@ -458,9 +459,9 @@ def test_pool_readiness_applies_only_to_fixture(client, category, source, contam
         assert b"Confirm a waste category" in client.get("/pool").data
     assert confirm_category(client, "coffee_grounds").status_code == 303
     page = client.get("/pool?view=walkthrough")
-    for text in (assessment, b"Sample minimum met", b"No collection eligibility has been confirmed",
-                 b"original assessment may not apply"):
+    for text in (assessment, b"Sample minimum met", b"No collection eligibility has been confirmed"):
         assert text in page.data
+    assert (b"original assessment may not apply" in page.data) == (source == "gemini")
 
 
 def test_pool_escapes_rendered_data_and_json(client, monkeypatch):
@@ -1036,3 +1037,75 @@ def test_personal_contribution_below_minimum_cannot_be_booked(client):
     assert map_data(page)["total_kg"] == 73.9 and b"6.1 kg" in page.data
     assert b"Book simulated collection" not in page.data
     assert client.post("/pool", data={"csrf_token": csrf(client, "/pool"), "confirm": "yes"}).status_code == 400
+
+
+@pytest.mark.parametrize("guest, source_label", [
+    (False, b"Gemini recognition"), (True, b"simulated demo result"),
+])
+def test_confirming_recognised_category_preserves_source_and_booking(client, guest, source_label):
+    if guest:
+        enter_demo(client)
+        assert post_snap(client, weight="10").status_code == 303
+    else:
+        register_session(client)
+        assert select_outlet(client, "O20").status_code == 303
+        seed_recognition(client, "fruit_veg", weight=10)
+    original_offer = contribution_form(client)["contribution"]
+    for _ in range(2):
+        assert confirm_category(client, "fruit_veg", food_confirmed=False).status_code == 303
+        assert contribution_form(client)["contribution"] == original_offer
+        results = client.get("/snap/results").data
+        assert b"Confirmed as recognised" in results and b"Selected manually" not in results
+    category_label = b"Fruit and vegetables (" + source_label + b")"
+    for url in ("/match", "/pool"):
+        page = client.get(url).data
+        assert category_label in page and b"user-provided" not in page
+
+    assert client.post("/pool/contribution", data=contribution_form(client)).status_code == 303
+    preview = client.get("/analytics").data
+    assert category_label in preview and b"82.9 kg" in preview and b"S$50.95" in preview
+    assert client.post("/pool", data=booking_form(client.get("/pool"))).status_code == 303
+    playback_key = tracking_data(client.get("/collection/tracking"))["key"]
+    assert confirm_category(client, "fruit_veg", food_confirmed=False).status_code == 303
+    assert tracking_data(client.get("/collection/tracking"))["key"] == playback_key
+    assert category_label in client.get("/collection/impact").data
+
+
+@pytest.mark.parametrize(("source", "contaminants"), [
+    ("gemini", ("foil",)), ("mock", ()), ("unavailable", ()),
+])
+def test_category_toggling_does_not_make_unverified_or_contaminated_waste_eligible(client, source, contaminants):
+    register_session(client)
+    select_outlet(client, "O20")
+    original = "unknown" if source == "unavailable" else "fruit_veg"
+    seed_recognition(client, original, source=source, contaminants=contaminants, weight=10)
+    if original != "unknown":
+        assert confirm_category(client, "fruit_veg", food_confirmed=False).status_code == 303
+        assert b"Apply simulated contribution" not in client.get("/pool").data
+    assert confirm_category(client, "bread").status_code == 303
+    assert b"Bread (user-provided, unverified)" in client.get("/match").data
+    assert confirm_category(client, "fruit_veg").status_code == 303
+    pool = client.get("/pool")
+    assert map_data(pool)["total_kg"] == 72.9
+    assert b"Apply simulated contribution" not in pool.data
+    if source == "gemini":
+        assert b"potential contamination detected" in pool.data
+    elif source == "unavailable":
+        assert b"user-provided, unverified" in pool.data and b"undetermined" in pool.data
+
+
+def test_legacy_same_category_override_keeps_original_provenance(client):
+    enter_demo(client)
+    assert post_snap(client, weight="10").status_code == 303
+    db_path = Path(client.application.instance_path) / "auth-sessions.sqlite3"
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("UPDATE snap_drafts SET recognition = json_set(recognition, '$.manual_category', 'fruit_veg')")
+    assert b"Confirmed as recognised" in client.get("/snap/results").data
+    assert b"Fruit and vegetables (simulated demo result)" in client.get("/pool").data
+    previous = contribution_form(client)["contribution"]
+    assert confirm_category(client, "fruit_veg", food_confirmed=False).status_code == 303
+    assert contribution_form(client)["contribution"] == previous
+    with client:
+        client.get("/pool")
+        draft = get_snap_draft()
+        assert draft.category_confirmed and draft.manual_category is None

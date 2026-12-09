@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "snap/_recognition.html" import source_label, assessment %}
+{% from "snap/_recognition.html" import category_provenance, assessment %}
 {% block title %}Pool | WasteMatch{% endblock %}
 {% block extra_head %}
     <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
@@ -27,7 +27,7 @@
             No collection eligibility has been confirmed for your waste.</p>
         {% endif %}
         <p>Original assessment: {{ assessment(draft.recognition, source) | trim | lower }}.</p>
-        {% if manual_category %}<p class="snap-help">The waste category is user-provided and unverified.</p>{% endif %}
+        <p>Category for matching: {{ category_names[effective_category] }}{{ category_provenance(source, manual_category) }}.</p>
         {% if category_changed %}
         <p class="snap-help">The original assessment may not apply to the category you confirmed.</p>
         {% endif %}
@@ -42,6 +42,14 @@
         </p>
         {% endif %}
         {% endif %}
+        {% if contribution_offer %}
+        <form class="snap-form" method="post" action="{{ url_for('snap.confirm_contribution') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="contribution" value="{{ contribution_offer }}">
+            <p>Confirm {{ "%g" | format(draft.weight_kg) }} kg for {{ associated.name }} in the personal simulation.</p>
+            <button class="button" type="submit">Apply simulated contribution</button>
+        </form>
+        {% endif %}
         {% if groups and groups | length > 1 %}
         <nav aria-label="Collection opportunities"><ul>
             {% for group in groups %}
@@ -53,14 +61,6 @@
     {% include "snap/_pool_map.html" %}
     <div class="snap-panel" aria-labelledby="summary-title">
         <h2 id="summary-title">Collection summary</h2>
-        {% if contribution_offer %}
-        <form class="snap-form" method="post" action="{{ url_for('snap.confirm_contribution') }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="contribution" value="{{ contribution_offer }}">
-            <p>Confirm {{ "%g" | format(draft.weight_kg) }} kg for {{ associated.name }} in the personal simulation.</p>
-            <button class="button" type="submit">Apply simulated contribution</button>
-        </form>
-        {% endif %}
         {% if adjusted %}
         <p><a href="{{ url_for('snap.pool', view='dataset') }}">View original dataset pools</a></p>
         {% endif %}

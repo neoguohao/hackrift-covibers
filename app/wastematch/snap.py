@@ -104,8 +104,14 @@ def results(demo: bool):
         needs_confirmation = context["source"] == "unavailable"
         if needs_confirmation and request.form.get("food_confirmed") != "yes":
             return _render_results(draft, demo, error="Confirm this photo shows food waste, or replace it."), 400
+        override = category if category != context["recognised_category"] else None
+        selection_changed = (override != context["manual_category"]
+                             or needs_confirmation != draft.food_confirmed)
         if ((request.form.get("revision") or None) != draft.revision
-                or not select_snap_category(category, draft.revision, food_confirmed=needs_confirmation)):
+                or not select_snap_category(
+                    override, draft.revision, food_confirmed=needs_confirmation,
+                    selection_changed=selection_changed,
+                )):
             return _render_results(draft, demo, error="The photo changed. Reload the results and confirm the category again."), 409
         return redirect(url_for("snap.results"), 303)
     return _render_results(draft, demo)
@@ -294,7 +300,7 @@ def booked_impact(demo: bool):
     if not snapshot:
         return _stale_booking()
     return render_template("snap/analytics.html", booked=True, category_names=CATEGORY_NAMES,
-                           **{key: snapshot[key] for key in ("scenario", "period", "personal", "summary")})
+                           **{key: snapshot[key] for key in ("scenario", "period", "personal", "summary", "source")})
 
 
 def _booked_personal(booking):
@@ -302,7 +308,9 @@ def _booked_personal(booking):
         return None
     draft = get_snap_draft()
     snapshot = draft.personal_booking if draft else None
-    return snapshot if snapshot and snapshot["offer"] == booking["offer"] else None
+    if not snapshot or snapshot["offer"] != booking["offer"]:
+        return None
+    return {**snapshot, "source": _draft_context(draft)["source"]}
 
 
 def _stale_booking():
@@ -437,15 +445,21 @@ def _draft_context(draft: SnapDraft):
     recognised = recognition["waste_type"] if complete else None
     non_food = recognised == "not_food"
     manual = None
-    if not non_food and (complete or draft.food_confirmed) and draft.manual_category in FOOD_CATEGORIES:
+    if (not non_food and (complete or draft.food_confirmed)
+            and draft.manual_category in FOOD_CATEGORIES and draft.manual_category != recognised):
         manual = draft.manual_category
+    confirmed_unchanged = (
+        recognised in FOOD_CATEGORIES and manual is None
+        and (draft.category_confirmed or draft.manual_category == recognised)
+    )
     return {
         "source": source if complete else "unavailable",
         "recognised_category": recognised,
         "effective_category": None if non_food else manual or recognised,
         "manual_category": manual,
         "non_food": non_food,
-        "category_changed": manual is not None and manual != recognised,
+        "category_changed": manual is not None and recognised is not None,
+        "confirmed_unchanged": confirmed_unchanged,
         "category_names": CATEGORY_NAMES,
     }
 

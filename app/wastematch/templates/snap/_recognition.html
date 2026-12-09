@@ -4,6 +4,13 @@
     {% else %}Recognition unavailable{% endif %}
 {% endmacro %}
 
+{% macro category_provenance(source, manual_category) -%}
+    {%- if manual_category %} (user-provided, unverified)
+    {%- elif source == "gemini" %} (Gemini recognition)
+    {%- elif source == "mock" %} (simulated demo result)
+    {%- endif -%}
+{%- endmacro %}
+
 {% macro assessment(recognition, source) %}
     {% if source == "unavailable" %}Undetermined
     {% elif recognition.contaminants %}Potential contamination detected
