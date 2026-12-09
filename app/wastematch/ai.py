@@ -317,6 +317,8 @@ def build_pools(outlets, logs, recyclers, radius_km=1.0, window_days=7) -> list[
     3. Greedy: the unassigned outlet with the most kg is the seed. Unassigned outlets
        within `radius_km` of the seed join, nearest first, until the pool reaches the
        minimum. Repeat until every outlet is in a pool. A big outlet can pool alone.
+    4. Leftovers: a not-ready pool joins the nearest ready pool of the same waste type
+       if ALL its outlets are within `radius_km` of that pool's seed. Others stay not-ready.
     `outlets` are outlet IDs (as d's impact.py expects); `outlet_names` are for display.
     `lat`/`lon` mark the pool area (kg-weighted centre) for the map, not a drop-off point:
     one shared booking, and the truck collects from each outlet in the pool.
@@ -359,6 +361,7 @@ def build_pools(outlets, logs, recyclers, radius_km=1.0, window_days=7) -> list[
         recycler = options[0]
         minimum = recycler["min_load_kg"]
         left = sorted(per_outlet, key=lambda o: (-per_outlet[o], o))  # most kg first
+        groups = []  # each group is a list of outlet IDs; the first one is its seed
         while left:
             seed = left.pop(0)
             members, total = [seed], per_outlet[seed]
@@ -369,6 +372,30 @@ def build_pools(outlets, logs, recyclers, radius_km=1.0, window_days=7) -> list[
                 members.append(other)
                 left.remove(other)
                 total += per_outlet[other]
+            groups.append(members)
+
+        def rounded_total(group):
+            return round(sum(round(per_outlet[o], 1) for o in group), 1)
+
+        def km_between(a, b):
+            return _km(places[a][1:], places[b][1:])
+
+        # Leftovers: a not-ready group joins the nearest ready group (seed to seed) if
+        # ALL its outlets are within radius_km of that ready group's seed.
+        ready = [group for group in groups if rounded_total(group) >= minimum]
+        merged = []
+        for group in groups:
+            if group in ready:
+                continue
+            hosts = [host for host in ready
+                     if all(km_between(o, host[0]) <= radius_km for o in group)]
+            if hosts:
+                min(hosts, key=lambda host: km_between(group[0], host[0])).extend(group)
+                merged.append(group)
+        groups = [group for group in groups if not any(group is m for m in merged)]
+
+        for members in groups:
+            total = sum(per_outlet[o] for o in members)
             outlet_kg = {o: round(per_outlet[o], 1) for o in members}
             total_kg = round(sum(outlet_kg.values()), 1)
             pools.append({

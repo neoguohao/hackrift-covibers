@@ -40,14 +40,59 @@ def test_far_outlet_forms_its_own_pool_that_is_not_ready():
 
 
 def test_pool_stops_adding_once_minimum_is_reached_nearest_first():
-    pools = ai.build_pools(OUTLETS, [log("A", 60), log("C", 35), log("B", 35)], RECYCLERS)
-    # Seed A (most kg) takes B (nearest) and is then full; C starts its own pool.
-    assert [p["outlets"] for p in pools] == [["A", "B"], ["C"]]
+    pools = ai.build_pools(OUTLETS, [log("C", 95), log("A", 60), log("B", 35)], RECYCLERS)
+    # Seed C (most kg) is full alone; then seed A takes B (nearest) and is full.
+    assert [(p["outlets"], p["ready"]) for p in pools] == [(["C"], True), (["A", "B"], True)]
 
 
 def test_big_outlet_pools_alone():
-    pools = ai.build_pools(OUTLETS, [log("A", 120), log("B", 10)], RECYCLERS)
-    assert [(p["outlets"], p["ready"]) for p in pools] == [(["A"], True), (["B"], False)]
+    pools = ai.build_pools(OUTLETS, [log("A", 120), log("FAR", 10)], RECYCLERS)
+    assert [(p["outlets"], p["ready"]) for p in pools] == [(["A"], True), (["FAR"], False)]
+
+
+# Two outlets 0.9 km apart along the same street, with small leftovers nearby.
+LEFTOVER_OUTLETS = [
+    {"outlet_id": "S1", "name": "Seed One", "lat": 1.3000, "lon": 103.8000},
+    {"outlet_id": "N", "name": "Near", "lat": 1.3050, "lon": 103.8000},   # ~0.56 km from S1
+    {"outlet_id": "X", "name": "Edge", "lat": 1.3081, "lon": 103.8000},   # ~0.90 km from S1
+    {"outlet_id": "Y", "name": "Beyond", "lat": 1.3100, "lon": 103.8000}, # ~1.11 km from S1
+]
+
+
+def test_small_leftover_within_radius_joins_ready_pool():
+    # S1 is ready alone. N (10 kg) can't reach 90 kg, but is 0.56 km from S1's seed.
+    pools = ai.build_pools(LEFTOVER_OUTLETS, [log("S1", 100), log("N", 10)], RECYCLERS)
+    assert len(pools) == 1
+    pool = pools[0]
+    assert pool["outlets"] == ["S1", "N"] and pool["outlet_names"] == ["Seed One", "Near"]
+    assert pool["outlet_kg"] == {"S1": 100.0, "N": 10.0} and pool["total_kg"] == 110.0
+    assert pool["ready"] is True
+    assert pool["lat"] == round((1.3 * 100 + 1.305 * 10) / 110, 5)
+
+
+def test_leftover_beyond_radius_stays_on_its_own():
+    pools = ai.build_pools(LEFTOVER_OUTLETS, [log("S1", 100), log("Y", 10)], RECYCLERS)
+    assert [(p["outlets"], p["ready"]) for p in pools] == [(["S1"], True), (["Y"], False)]
+
+
+def test_leftover_joins_only_if_all_its_outlets_are_within_radius():
+    # X (seed, 0.90 km) and Y (1.11 km) form one leftover; Y is too far from S1, so neither joins.
+    pools = ai.build_pools(LEFTOVER_OUTLETS, [log("S1", 100), log("X", 20), log("Y", 10)], RECYCLERS)
+    assert [(p["outlets"], p["ready"]) for p in pools] == [(["S1"], True), (["X", "Y"], False)]
+
+
+def test_leftover_never_joins_a_different_waste_type():
+    logs = [log("S1", 100), log("N", 10, waste="bread")]
+    pools = ai.build_pools(LEFTOVER_OUTLETS, logs, RECYCLERS)
+    assert [(p["waste_type"], p["outlets"], p["ready"]) for p in pools] == [
+        ("coffee_grounds", ["S1"], True), ("bread", ["N"], False)]
+
+
+def test_leftover_joins_the_nearest_ready_pool():
+    outlets = LEFTOVER_OUTLETS + [{"outlet_id": "S2", "name": "Seed Two", "lat": 1.3090, "lon": 103.8000}]
+    # X is 0.90 km from S1 and 0.10 km from S2: it joins S2.
+    pools = ai.build_pools(outlets, [log("S1", 100), log("S2", 95), log("X", 10)], RECYCLERS)
+    assert [p["outlets"] for p in pools] == [["S1"], ["S2", "X"]]
 
 
 def test_dirty_logs_are_ignored():
