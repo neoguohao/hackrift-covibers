@@ -79,6 +79,12 @@ The separate coffee walkthrough retains its own 10 kg minimum and S$85 simulated
 
 Pinned Chart.js renders the cost comparison and outlet quantities. The same figures remain readable if charts fail. All fees, potential diversion and savings are simulated.
 
+## View weekly impact
+
+Choose **Weekly impact** in the registered or demo navigation. The dashboard uses the latest complete Monday-to-Sunday period in the bundled logs. It runs Divya’s weekly simulation with Wenzhuo’s lowest-minimum recycler selection, using the same calculation as `scripts/simulate.py`. The overview is available before a Snap submission and its totals exclude session waste and walkthrough fixtures.
+
+The cost comparison uses one hypothetical separate fee per qualifying pooled participant, including those below the minimum on their own. It compares those fees with one fee per qualifying pooled booking. Both per-participant averages use the same qualifying population. These are potential outcomes from historical simulated data.
+
 ## Configure Supabase
 
 If you don't already have a local `.env`, copy `.env.example` to `.env`. Fill in `SUPABASE_URL` with the HTTPS project URL, `SUPABASE_PUBLISHABLE_KEY` with the project's publishable key, and `FLASK_SECRET_KEY` with a securely generated random value. Keep the completed file local. Process environment variables take precedence over it.

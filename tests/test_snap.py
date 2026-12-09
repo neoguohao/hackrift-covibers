@@ -573,3 +573,60 @@ def test_demo_selection_and_group_navigation_stay_in_its_draft(client, offline_p
     assert len(offline_provider) == registered_checks
     assert b"No sample collection scenario" in other.get("/pool?waste_type=coffee_grounds").data
     assert len(offline_provider) > registered_checks
+
+
+@pytest.mark.parametrize("guest", [False, True])
+def test_weekly_impact_requires_a_session_but_no_snap_draft(client, guest, offline_provider):
+    assert client.get("/analytics/weekly").location == "/login"
+    enter_demo(client) if guest else register_session(client)
+    page = client.get("/analytics/weekly")
+    assert page.status_code == 200 and page.headers["Cache-Control"] == "no-store"
+    assert b'<time datetime="2026-11-30">' in page.data
+    assert b'<time datetime="2026-12-06">' in page.data
+    assert b"Week 49" in page.data and b"Simulated data" in page.data
+    assert b'href="/analytics">Selected-pool analytics' in page.data
+    assert b'href="/snap">Go to Snap' in page.data
+    assert b'href="/analytics/weekly">Weekly impact' in client.get("/snap").data
+    assert b"no waste result in this session" in client.get("/analytics").data
+    assert client.post("/analytics/weekly").status_code == 405
+    if guest:
+        assert not offline_provider
+
+
+def test_weekly_metrics_render_without_charts_and_ignore_session_waste(client):
+    register_session(client)
+    before = client.get("/analytics/weekly").data
+    seed_recognition(client, "coffee_grounds")
+    after = client.get("/analytics/weekly?pool=2&view=walkthrough").data
+    data = rb'id="weekly-chart-data">(.*?)</script>'
+    before_data = json.loads(re.search(data, before, re.DOTALL)[1])
+    assert before_data == json.loads(re.search(data, after, re.DOTALL)[1])
+    assert len(before_data) == 4
+    for metric in (
+        b"185.3 kg", b"1,088.8 kg", b"S$2,165.00", b"S$585.00", b"S$1,580.00",
+        b"73.0%", b"S$94.13", b"S$25.43", b"<dd>25</dd>", b"<dd>23</dd>",
+        b"<dd>6</dd>", b"<dd>1</dd>", b"same 23 qualifying pooled participants",
+        b"Charts are unavailable. The figures are listed above.",
+    ):
+        assert metric in after
+    assert after.count(b'class="analytics-chart" hidden') == 4
+    assert b"8.5 kg" not in after and b"93.1 kg" not in after and b"S$255.00" not in after
+    for path in ("/analytics?pool=2", "/analytics?view=walkthrough"):
+        page = client.get(path).data
+        assert b'href="/analytics/weekly">View weekly impact' in page
+        assert b"S$2,165.00" not in page
+
+
+@pytest.mark.parametrize("unavailable", [False, True])
+def test_weekly_empty_and_unavailable_states(client, monkeypatch, unavailable):
+    def load():
+        if unavailable:
+            raise OSError("private path")
+        return None
+
+    monkeypatch.setattr("app.wastematch.snap.latest_complete_week", load)
+    enter_demo(client)
+    page = client.get("/analytics/weekly")
+    assert page.status_code == (503 if unavailable else 200)
+    assert (b"temporarily unavailable" if unavailable else b"No complete seven-day period") in page.data
+    assert b"weekly-chart-data" not in page.data and b"private path" not in page.data

@@ -19,15 +19,26 @@ function drawChart(canvas, labels, values, unit, colors) {
 }
 
 if (window.Chart) {
-    const data = JSON.parse(document.querySelector("#analytics-data").textContent);
-    const costs = document.querySelector("#cost-chart");
-    const outlets = document.querySelector("#outlets-chart");
+    const weekly = document.querySelector("#weekly-chart-data");
+    const comparisonColors = ["#875122", "#658778", "#1c4937"];
     try {
-        drawChart(costs, ["Separate", "Pooled"], data.costs, "SGD", ["#875122", "#1c4937"]);
-        drawChart(outlets, data.outlets, data.quantities, "kg", "#1c4937");
+        if (weekly) {
+            for (const [id, , unit, rows] of JSON.parse(weekly.textContent)) {
+                const labels = rows.map(([label]) => label);
+                const values = rows.map(([, value]) => value);
+                const colors = rows.length === 2 ? ["#875122", "#1c4937"] : comparisonColors;
+                drawChart(document.getElementById(id), labels, values, unit, colors);
+            }
+        } else {
+            const data = JSON.parse(document.querySelector("#analytics-data").textContent);
+            drawChart(document.querySelector("#cost-chart"), ["Separate", "Pooled"],
+                data.costs, "SGD", ["#875122", "#1c4937"]);
+            drawChart(document.querySelector("#outlets-chart"), data.outlets, data.quantities, "kg", "#1c4937");
+        }
         document.querySelector("#chart-status").hidden = true;
     } catch {
-        costs.parentElement.hidden = true;
-        outlets.parentElement.hidden = true;
+        for (const panel of document.querySelectorAll(".analytics-chart")) {
+            panel.hidden = true;
+        }
     }
 }

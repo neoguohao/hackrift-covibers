@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Weekly impact | WasteMatch{% endblock %}
+{% block extra_head %}
+    <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
+    {% if week %}{% include "snap/_analytics_assets.html" %}{% endif %}
+{% endblock %}
+
+{% block content %}
+<section class="container snap-layout snap-subpage" aria-labelledby="weekly-title">
+    <div class="snap-panel analytics-intro">
+        <h1 id="weekly-title">Weekly impact</h1>
+        {% if week %}
+        <p><time datetime="{{ week.start.isoformat() }}">{{ week.start.day }} {{ week.start.strftime('%B') }}{% if week.start.year != week.end.year %} {{ week.start.year }}{% endif %}</time>
+            to <time datetime="{{ week.end.isoformat() }}">{{ week.end.day }} {{ week.end.strftime('%B %Y') }}</time>
+            · Week {{ week.week }}</p>
+        <p class="snap-notice"><strong>Simulated data.</strong> This historical dataset uses fictional outlets. The figures model potential outcomes. No waste was collected and no payments or environmental outcomes were recorded.</p>
+        <dl class="analytics-totals">
+            <div><dt>Distinct sample outlets</dt><dd>{{ week.outlets }}</dd></div>
+            <div><dt>Pooled potential diversion</dt><dd>{{ "{:,.1f}".format(week.potential_kg_pooled) }} kg</dd></div>
+            <div><dt>Potential savings</dt><dd>S${{ "{:,.2f}".format(week.potential_saving_sgd) }}</dd></div>
+            <div><dt>Potential cost reduction</dt><dd>{{ "%.1f" | format(week.saving_pct) }}%</dd></div>
+        </dl>
+        {% elif unavailable %}
+        <p role="status">The sample simulation data is temporarily unavailable.</p>
+        {% else %}
+        <p role="status">No complete seven-day period is available in the sample dataset.</p>
+        {% endif %}
+        <a class="button button-secondary" href="{{ url_for('snap.index') }}">Go to Snap</a>
+        <a class="button button-secondary" href="{{ url_for('snap.analytics') }}">Selected-pool analytics</a>
+    </div>
+    {% if week %}
+    {% set comparisons = [
+        ('diversion', 'Potential waste diversion', 'kg', [
+            ('Standalone', week.potential_kg_alone, "{:,.1f} kg".format(week.potential_kg_alone)),
+            ('Pooled', week.potential_kg_pooled, "{:,.1f} kg".format(week.potential_kg_pooled))]),
+        ('weekly-cost', 'Collection costs', 'SGD', [
+            ('Hypothetical separate', week.hypothetical_separate_cost_sgd, "S${:,.2f}".format(week.hypothetical_separate_cost_sgd)),
+            ('Simulated pooled', week.cost_pooled_sgd, "S${:,.2f}".format(week.cost_pooled_sgd))]),
+        ('eligibility', 'Collection eligibility', 'Count', [
+            ('Outlets eligible individually', week.outlets_eligible_individually, week.outlets_eligible_individually),
+            ('Qualifying pooled participants', week.comparison_participants, week.comparison_participants)]),
+        ('bookings', 'Collection bookings', 'Bookings', [
+            ('Attempted standalone', week.attempted_bookings, week.attempted_bookings),
+            ('Qualifying standalone', week.standalone_qualifying_loads, week.standalone_qualifying_loads),
+            ('Qualifying pooled', week.pickups_pooled, week.pickups_pooled)])
+    ] %}
+    {% for id, title, unit, rows in comparisons %}
+    <div class="snap-panel" aria-labelledby="{{ id }}-title">
+        <h2 id="{{ id }}-title">{{ title }}</h2>
+        <div class="analytics-chart" hidden><canvas id="{{ id }}" role="img" aria-label="{{ title }}. Values are listed below."></canvas></div>
+        <dl class="snap-result-details">
+            {% for label, value, display in rows %}
+            <dt>{{ label }}</dt><dd>{{ display }}</dd>
+            {% endfor %}
+        </dl>
+    </div>
+    {% endfor %}
+    <p class="snap-help analytics-intro" id="chart-status" role="status">Charts are unavailable. The figures are listed above.</p>
+    <div class="snap-panel analytics-intro" aria-labelledby="assumptions-title">
+        <h2 id="assumptions-title">How the comparison works</h2>
+        <p>Both cost scenarios use the same {{ week.comparison_participants }} qualifying pooled participants. The separate scenario charges one hypothetical pickup fee per participant, including those who would fall below the minimum on their own. The pooled scenario charges one fee per qualifying shared booking.</p>
+        <dl class="snap-result-details">
+            <dt>Average separate cost per qualifying participant</dt><dd>S${{ "{:,.2f}".format(week.avg_separate_cost_per_participant_sgd) }}</dd>
+            <dt>Average pooled cost per qualifying participant</dt><dd>S${{ "{:,.2f}".format(week.avg_pooled_cost_per_participant_sgd) }}</dd>
+        </dl>
+        <p>Attempts and pooled participation are counted per outlet and waste category. The simulation uses clean food-waste logs and selects the valid recycler with the lowest collection minimum for each category. Snap submissions, selected-pool figures, and the 12 kg walkthrough are excluded from this overview.</p>
+    </div>
+    <script type="application/json" id="weekly-chart-data">{{ comparisons | tojson }}</script>
+    {% endif %}
+</section>
+{% endblock %}

@@ -3,11 +3,7 @@
 {% block extra_head %}
     <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
     {% if summary %}
-    <link rel="stylesheet" href="{{ url_for('snap.static', filename='analytics.css') }}">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js"
-            integrity="sha384-Emf5ZVIUiarAdhkgtqK+5/Z5qIvM6QoVrS+qAVtfyZVuD5lIHrac0me485+Antp0"
-            crossorigin="anonymous" defer></script>
-    <script src="{{ url_for('snap.static', filename='analytics.js') }}" defer></script>
+    {% include "snap/_analytics_assets.html" %}
     {% endif %}
 {% endblock %}
 
@@ -44,6 +40,7 @@
         {% else %}
         <a class="button button-secondary" href="{{ url_for('snap.pool', **selection) }}">Back to Pool</a>
         {% endif %}
+        <a class="button button-secondary" href="{{ url_for('snap.weekly_analytics') }}">View weekly impact</a>
     </div>
     {% if summary %}
     <div class="snap-panel" aria-labelledby="cost-title">

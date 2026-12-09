@@ -1,5 +1,7 @@
 import pytest
+from datetime import date
 
+from app.wastematch import simulation
 from app.wastematch.impact import cost_split, impact_summary
 from scripts import simulate
 
@@ -57,7 +59,7 @@ def test_weekly_weights_must_agree_with_clean_logs(monkeypatch):
         assert all(log["clean"] and log["waste_type"] != "not_food" for log in logs)
         return [coffee_pool(total_kg=1000, outlet_kg={"O01": 1000})]
 
-    monkeypatch.setattr(simulate, "build_pools", inflated)
+    monkeypatch.setattr(simulate.simulation, "build_pools", inflated)
     with pytest.raises(ValueError, match="clean weekly logs"):
         simulate.simulate()
 
@@ -86,3 +88,24 @@ def test_weekly_comparison_and_reproducible_exports(tmp_path, monkeypatch):
     assert result["avg_separate_cost_per_participant_sgd"] == round(4490 / participants, 2)
     assert result["avg_pooled_cost_per_participant_sgd"] == round(1250 / participants, 2)
     assert result["saving_pct"] == round(100 * (4490 - 1250) / 4490, 1)
+
+
+def test_latest_complete_week_skips_partial_later_data_and_reproduces_metrics(monkeypatch):
+    logs = simulation.load_logs()
+    monkeypatch.setattr(simulation, "load_logs", lambda: [*logs, {**logs[-1], "date": "2026-12-07"}])
+    week = simulation.latest_complete_week()
+    assert (week["start"], week["end"]) == (date(2026, 11, 30), date(2026, 12, 6))
+    assert (week["outlets"], week["attempted_bookings"], week["outlets_eligible_individually"],
+            week["comparison_participants"], week["pickups_pooled"]) == (25, 25, 1, 23, 6)
+    assert (week["potential_kg_alone"], week["potential_kg_pooled"]) == (185.3, 1088.8)
+    assert (week["hypothetical_separate_cost_sgd"], week["cost_pooled_sgd"],
+            week["potential_saving_sgd"], week["saving_pct"]) == (2165, 585, 1580, 73.0)
+    assert week["avg_separate_cost_per_participant_sgd"] == round(2165 / 23, 2) == 94.13
+    assert week["avg_pooled_cost_per_participant_sgd"] == round(585 / 23, 2) == 25.43
+
+
+def test_weekly_simulation_with_no_full_period(monkeypatch):
+    logs = simulation.load_logs()
+    for sample in ([], logs[-1:]):
+        monkeypatch.setattr(simulation, "load_logs", lambda: sample)
+        assert simulation.latest_complete_week() is None

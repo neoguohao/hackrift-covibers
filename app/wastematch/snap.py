@@ -18,6 +18,7 @@ from .contracts import WASTE_TYPES
 from .impact import impact_summary
 from .matching import match_recyclers
 from .pooling import dataset_pools, sample_pool
+from .simulation import latest_complete_week
 
 snap = Blueprint("snap", __name__, template_folder="templates", static_folder="static",
                  static_url_path="/snap-assets")
@@ -134,6 +135,17 @@ def analytics(demo: bool):
     return render_template(
         "snap/analytics.html", draft=draft, summary=summary, **view, **context,
     )
+
+
+@snap.get("/analytics/weekly")
+@_draft_access
+def weekly_analytics(demo: bool):
+    try:
+        week = latest_complete_week()
+    except (OSError, ValueError, TypeError, KeyError, csv.Error):
+        current_app.logger.warning("Weekly simulation data could not be loaded or validated")
+        return render_template("snap/weekly_analytics.html", unavailable=True), 503
+    return render_template("snap/weekly_analytics.html", week=week)
 
 
 def _collection_view(category):
