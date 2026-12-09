@@ -246,6 +246,35 @@ h2 {
     --card: #f6e7cf;
 }
 
+.problem {
+    padding-block: clamp(3rem, 6vw, 5rem);
+    background: #edf2d3;
+}
+
+.feature-stat {
+    --card: #fffdf6;
+}
+
+.feature .stat {
+    margin: 0 0 0.5rem;
+    color: var(--forest);
+    font-size: 1.75rem;
+    font-weight: 700;
+    line-height: 1.15;
+}
+
+.problem-answer {
+    max-width: 60ch;
+    margin: 1.75rem 0 0;
+    font-size: 1.125rem;
+}
+
+.sources {
+    margin: 1rem 0 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+
 .feature h3 {
     margin: 0 0 0.375rem;
     font-size: 1.25rem;
@@ -255,6 +284,141 @@ h2 {
 .feature p {
     margin: 0;
     color: var(--muted);
+}
+
+/* ---------- home: problem bar, step icons, impact strip ---------- */
+.split-bar {
+    display: flex;
+    height: 1.9rem;
+    margin-top: 1rem;
+    overflow: hidden;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    line-height: 1.9rem;
+}
+
+.split-bar span {
+    padding-inline: 0.6rem;
+    white-space: nowrap;
+}
+
+.split-recycled {
+    flex: 0 0 18%;
+    min-width: 3.2rem;
+    background: #4f8a5b;
+    color: #fff;
+}
+
+.split-burned {
+    flex: 1;
+    background: #e8a46c;
+    color: #4a2a10;
+    text-align: right;
+}
+
+.feature-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1rem;
+}
+
+.feature-icon {
+    display: grid;
+    width: 3rem;
+    height: 3rem;
+    place-items: center;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.7);
+}
+
+.feature-icon svg {
+    width: 1.6rem;
+    height: 1.6rem;
+    fill: none;
+    stroke: var(--forest);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.step {
+    padding: 0.2rem 0.65rem;
+    border-radius: 999px;
+    background: var(--forest);
+    color: var(--canvas);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.impact {
+    padding-block: clamp(3rem, 6vw, 5rem);
+    background: #f6e7cf;
+}
+
+.impact-note {
+    margin: 0.75rem 0 0;
+    color: var(--muted);
+}
+
+.impact-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+    margin-top: 2rem;
+}
+
+.impact-card {
+    padding: clamp(1.25rem, 3vw, 2rem);
+    border-radius: 0.75rem;
+    background: #fffdf6;
+}
+
+.impact-label {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.impact-figure {
+    margin: 0.6rem 0 0.4rem;
+    color: var(--forest);
+    font-size: clamp(1.6rem, 3vw, 2.1rem);
+    font-weight: 700;
+    line-height: 1.15;
+}
+
+.impact-figure .before {
+    color: #a0866a;
+    font-size: 0.7em;
+    text-decoration: line-through;
+    text-decoration-thickness: 2px;
+}
+
+.impact-figure .arrow {
+    color: #c27a3e;
+    font-size: 0.75em;
+}
+
+.impact-caption {
+    margin: 0;
+    color: var(--muted);
+}
+
+.impact-actions {
+    margin-top: 2rem;
+}
+
+@media (max-width: 48rem) {
+    .impact-grid {
+        grid-template-columns: 1fr;
+    }
 }
 
 .site-footer {
