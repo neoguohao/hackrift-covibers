@@ -24,6 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from app.wastematch.contracts import WASTE_TYPES  # noqa: E402
 from app.wastematch.impact import cost_split, impact_summary, load_recyclers  # noqa: E402
 
 DATA = ROOT / "app" / "data"
@@ -48,6 +49,8 @@ def load_logs():
     rows = read_csv("logs.csv")
     for r in rows:
         r["kg"] = float(r["kg"])
+        if r["clean"] not in ("True", "False"):
+            raise ValueError("Invalid clean flag in logs.csv")
         r["clean"] = r["clean"] == "True"
     return rows
 
@@ -143,74 +146,101 @@ def pick_build_pools(outlets, logs, recyclers):
 
 # ---------------------------------------------------------------- simulation
 
-def week_of(day):
-    return date.fromisoformat(day).isocalendar()[1]
-
-
 def simulate():
     outlets, logs, recyclers = load_outlets(), load_logs(), load_recyclers()
-    build_pools, pooling_source = pick_build_pools(outlets, logs, recyclers)
-
+    outlet_ids = {o["outlet_id"] for o in outlets}
+    if len(outlet_ids) != len(outlets) or not logs:
+        raise ValueError("Simulation requires unique outlet IDs and dated logs")
+    seen = set()
     weeks = defaultdict(list)
     for log in logs:
-        weeks[week_of(log["date"])].append(log)
+        day = date.fromisoformat(log["date"])
+        key = day, log["outlet_id"]
+        if key in seen or key[1] not in outlet_ids:
+            raise ValueError("Duplicate daily contribution or unknown outlet")
+        seen.add(key)
+        if (log["waste_type"] not in WASTE_TYPES or not math.isfinite(log["kg"])
+                or log["kg"] <= 0 or type(log["clean"]) is not bool):
+            raise ValueError("Invalid waste contribution")
+        weeks[day.isocalendar()[:2]].append(log)
+
+    build_pools, pooling_source = pick_build_pools(outlets, logs, recyclers)
 
     weekly, all_pools = [], []
-    for week, week_logs in sorted(weeks.items()):
+    for (year, week), week_logs in sorted(weeks.items()):
         # Alone: each outlet books its own weekly pickup with the cheapest recycler
         own = defaultdict(float)
-        for log in week_logs:
-            if log["clean"] and log["waste_type"] != "not_food":
-                own[(log["outlet_id"], log["waste_type"])] += log["kg"]
-        kg_alone = cost_alone_all = 0.0
+        eligible_logs = [log for log in week_logs if log["clean"] and log["waste_type"] != "not_food"]
+        for log in eligible_logs:
+            own[(log["outlet_id"], log["waste_type"])] += log["kg"]
+        kg_alone = 0.0
         outlets_alone = 0
         for (_outlet, waste_type), kg in own.items():
             r = cheapest(recyclers, waste_type)
-            cost_alone_all += r["pickup_fee_sgd"]
+            if r is None:
+                raise ValueError(f"Missing recycler terms for {waste_type}")
             if kg >= r["min_load_kg"]:          # recycler only comes for a full load
                 kg_alone += kg
                 outlets_alone += 1
 
-        pools = build_pools(outlets, week_logs, recyclers)
+        pools = build_pools(outlets, eligible_logs, recyclers)
+        assigned = set()
+        for pool in pools:
+            weights = pool.get("outlet_kg")
+            if not isinstance(weights, dict):
+                raise ValueError("Weekly pools require per-outlet weights")
+            for outlet, weight in weights.items():
+                key = outlet, pool["waste_type"]
+                if key in assigned or key not in own or not math.isclose(weight, own[key], rel_tol=0, abs_tol=1e-8):
+                    raise ValueError("Pool contributions overlap or disagree with clean weekly logs")
+                assigned.add(key)
         summary = impact_summary(pools, recyclers)
-        all_pools.extend(pools)
+        if summary["unpriced_pools"]:
+            raise ValueError("Weekly pools require unambiguous category-specific recycler terms")
+        for pool in pools:
+            if impact_summary([pool], recyclers)["pickups_pooled"]:
+                all_pools.append(pool)
         clean_kg = sum(own.values())
         weekly.append({
+            "year": year,
             "week": week,
             "clean_kg_logged": round(clean_kg, 1),
-            "kg_recycled_alone": round(kg_alone, 1),
-            "kg_recycled_pooled": summary["kg_diverted"],
-            "outlets_recycling_alone": outlets_alone,
-            "outlets_recycling_pooled": summary["outlets_served"],
-            "pickups_alone": len(own),
+            "potential_kg_alone": round(kg_alone, 1),
+            "potential_kg_pooled": summary["kg_diverted"],
+            "standalone_qualifying_loads": outlets_alone,
+            "comparison_participants": summary["outlets_served"],
+            "attempted_bookings": len(own),
             "pickups_pooled": summary["pickups_pooled"],
-            "cost_alone_sgd": summary["cost_alone"],
+            "hypothetical_separate_cost_sgd": summary["cost_alone"],
             "cost_pooled_sgd": summary["cost_pooled"],
+            "potential_saving_sgd": summary["saving_sgd"],
         })
 
     def tot(key):
-        return round(sum(w[key] for w in weekly), 1)
+        return round(sum(w[key] for w in weekly), 2)
 
     n_weeks = len(weekly)
-    cost_alone, cost_pooled = tot("cost_alone_sgd"), tot("cost_pooled_sgd")
-    per_pickup_alone = cost_alone / max(tot("outlets_recycling_pooled"), 1)
-    per_pickup_pooled = cost_pooled / max(tot("outlets_recycling_pooled"), 1)
+    cost_alone, cost_pooled = tot("hypothetical_separate_cost_sgd"), tot("cost_pooled_sgd")
+    per_pickup_alone = cost_alone / max(tot("comparison_participants"), 1)
+    per_pickup_pooled = cost_pooled / max(tot("comparison_participants"), 1)
     results = {
         "label": "Simulated data",
         "period": f"{min(l['date'] for l in logs)} to {max(l['date'] for l in logs)} ({n_weeks} weeks)",
         "pooling_used": pooling_source,
         "outlets": len(outlets),
         "clean_kg_logged": tot("clean_kg_logged"),
-        "kg_recycled_alone": tot("kg_recycled_alone"),
-        "kg_recycled_pooled": tot("kg_recycled_pooled"),
-        "outlets_recycling_alone_per_week": round(tot("outlets_recycling_alone") / n_weeks, 1),
-        "outlets_recycling_pooled_per_week": round(tot("outlets_recycling_pooled") / n_weeks, 1),
-        "pickups_per_week_alone": round(tot("pickups_alone") / n_weeks, 1),
+        "potential_kg_alone": tot("potential_kg_alone"),
+        "potential_kg_pooled": tot("potential_kg_pooled"),
+        "standalone_qualifying_loads_per_week": round(tot("standalone_qualifying_loads") / n_weeks, 1),
+        "comparison_participants_per_week": round(tot("comparison_participants") / n_weeks, 1),
+        "attempted_bookings_per_week": round(tot("attempted_bookings") / n_weeks, 1),
+        "hypothetical_separate_pickups_per_week": round(tot("comparison_participants") / n_weeks, 1),
         "pickups_per_week_pooled": round(tot("pickups_pooled") / n_weeks, 1),
-        "cost_alone_sgd": cost_alone,
+        "hypothetical_separate_cost_sgd": cost_alone,
         "cost_pooled_sgd": cost_pooled,
-        "avg_cost_per_outlet_per_pickup_alone_sgd": round(per_pickup_alone, 2),
-        "avg_cost_per_outlet_per_pickup_pooled_sgd": round(per_pickup_pooled, 2),
+        "avg_separate_cost_per_participant_sgd": round(per_pickup_alone, 2),
+        "avg_pooled_cost_per_participant_sgd": round(per_pickup_pooled, 2),
+        "potential_saving_sgd": round(cost_alone - cost_pooled, 2),
         "saving_pct": round(100 * (cost_alone - cost_pooled) / cost_alone, 1) if cost_alone else 0,
         "example_cost_split": cost_split(max(all_pools, key=lambda p: len(p["outlets"])), recyclers)
         if all_pools else [],
@@ -243,9 +273,9 @@ def draw_chart(results):
     ink, muted = "#191919", "#666666"
     fig, axes = plt.subplots(1, 2, figsize=(10, 4.6), dpi=200)
     panels = [
-        ("Food waste recycled (kg)", "kg_recycled_alone", "kg_recycled_pooled", "{:,.0f} kg"),
-        ("Avg cost per outlet, per pickup (SGD)", "avg_cost_per_outlet_per_pickup_alone_sgd",
-         "avg_cost_per_outlet_per_pickup_pooled_sgd", "${:,.2f}"),
+        ("Potential diversion (kg)", "potential_kg_alone", "potential_kg_pooled", "{:,.0f} kg"),
+        ("Simulated cost per participant (SGD)", "avg_separate_cost_per_participant_sgd",
+         "avg_pooled_cost_per_participant_sgd", "${:,.2f}"),
     ]
     for ax, (title, a_key, p_key, fmt) in zip(axes, panels):
         values = [results[a_key], results[p_key]]
@@ -263,7 +293,7 @@ def draw_chart(results):
             ax.spines[side].set_visible(False)
         ax.spines["bottom"].set_color("#cccccc")
 
-    fig.suptitle(f"Pooling lets small outlets recycle, at a lower cost  "
+    fig.suptitle(f"Potential diversion and illustrative collection costs  "
                  f"(simulated data, {results['outlets']} Tanjong Pagar outlets, 2 weeks)",
                  fontsize=12.5, color=ink, x=0.02, ha="left")
     fig.text(0.02, 0.01, "Simulated data. Recycler names from NEA's list; loads, fees and waste "
@@ -280,9 +310,9 @@ if __name__ == "__main__":
     write_outputs(res)
     draw_chart(res)
     print("\nHeadline numbers for the slides (simulated):")
-    print(f"  recycled: {res['kg_recycled_alone']:,.0f} kg alone -> {res['kg_recycled_pooled']:,.0f} kg pooled")
-    print(f"  outlets able to recycle each week: {res['outlets_recycling_alone_per_week']:g} alone "
-          f"-> {res['outlets_recycling_pooled_per_week']:g} pooled")
-    print(f"  pickup cost per outlet: ${res['avg_cost_per_outlet_per_pickup_alone_sgd']:.2f} alone "
-          f"-> ${res['avg_cost_per_outlet_per_pickup_pooled_sgd']:.2f} pooled "
+    print(f"  potential diversion: {res['potential_kg_alone']:,.0f} kg alone -> {res['potential_kg_pooled']:,.0f} kg pooled")
+    print(f"  qualifying standalone loads and pooled participants per week: {res['standalone_qualifying_loads_per_week']:g} alone "
+          f"-> {res['comparison_participants_per_week']:g} pooled")
+    print(f"  hypothetical cost per comparison participant: ${res['avg_separate_cost_per_participant_sgd']:.2f} alone "
+          f"-> ${res['avg_pooled_cost_per_participant_sgd']:.2f} pooled "
           f"({res['saving_pct']:g}% less)")
