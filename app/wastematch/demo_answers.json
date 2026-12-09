@@ -1,0 +1,22 @@
+{
+  "91c59c1b8d23b95d40c5aeb578cdfbe610788c32dda63c9fbdf68ab0edc290ca": {
+    "waste_type": "coffee_grounds",
+    "contaminants": [],
+    "clean_enough": true,
+    "tip": "Great job keeping these spent grounds completely contaminant-free for composting!"
+  },
+  "099000a2984ff7efb74c5a48b553d530cbab6585ac04e118a116b1301b265fe3": {
+    "waste_type": "fruit_veg",
+    "contaminants": [],
+    "clean_enough": true,
+    "tip": "Great job keeping this bin free of contaminants, please keep up the good sorting!"
+  },
+  "80ec6b3b22a068359c7f0e12198baf02eac8dbbed6aceedd4cfea8e4adf8242c": {
+    "waste_type": "fruit_veg",
+    "contaminants": [
+      "cardboard"
+    ],
+    "clean_enough": false,
+    "tip": "Please remove the cardboard boxes before tossing in the food waste."
+  }
+}

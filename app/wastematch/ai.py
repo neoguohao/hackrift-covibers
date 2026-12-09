@@ -4,6 +4,8 @@
 #   match_recyclers -> stub for now
 #   build_pools     -> stub for now
 
+import hashlib
+from pathlib import Path
 import json
 import os
 import time
@@ -14,8 +16,11 @@ from google.genai import errors, types
 
 load_dotenv()  # on your laptop: reads GEMINI_API_KEY from .env. On Render: does nothing (key is set there).
 
-# The model name lives in ONE place, so it's easy to change if Google retires it again.
-MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+# Plan A, then Plan B: models to try in order. Set GEMINI_MODELS in .env / Render to change them.
+MODELS = [m.strip() for m in os.getenv("GEMINI_MODELS", "gemini-3.5-flash-lite").split(",") if m.strip()]
+
+# Plan C: saved AI answers for our demo photos (made by save_demo.py)
+DEMO_FILE = Path(__file__).parent / "demo_answers.json"
 
 # The ONLY waste labels allowed anywhere in WasteMatch (AI, CSVs, pages).
 WASTE_TYPES = [
@@ -76,36 +81,60 @@ def _check_answer(raw_text):
     }
 
 
+def _photo_id(image_bytes):
+    """A fingerprint of the photo: the same file always gives the same fingerprint."""
+    return hashlib.sha256(image_bytes).hexdigest()
+
+
+def _load_demo_answers():
+    try:
+        return json.loads(DEMO_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _ask_gemini(client, model, image_bytes, mime_type):
+    response = client.models.generate_content(
+        model=model,
+        contents=[types.Part.from_bytes(data=image_bytes, mime_type=mime_type), PROMPT],
+        config=types.GenerateContentConfig(response_mime_type="application/json"),
+    )
+    return _check_answer(response.text)
+
+
 def analyse_photo(image_bytes, mime_type="image/jpeg"):
     """Look at a bin photo. Returns:
     {waste_type, contaminants, clean_enough, tip, ai_ok}
-    ai_ok is False when the AI couldn't help -> the page should ask staff to choose manually."""
+    ai_ok is False when no plan worked -> the page should ask staff to choose manually."""
     try:
         client = _get_client()
     except Exception as e:  # e.g. no API key set
         print(f"[analyse_photo] cannot start Gemini: {e}")
-        return dict(FALLBACK)
+        client = None
 
-    for attempt in range(1, 4):  # up to 3 tries
-        try:
-            response = client.models.generate_content(
-                model=MODEL,
-                contents=[types.Part.from_bytes(data=image_bytes, mime_type=mime_type), PROMPT],
-                config=types.GenerateContentConfig(response_mime_type="application/json"),
-            )
-            return _check_answer(response.text)
+    # PLAN A and B: each model in turn, 2 tries each
+    if client is not None:
+        for model in MODELS:
+            for attempt in (1, 2):
+                try:
+                    return _ask_gemini(client, model, image_bytes, mime_type)
+                except errors.APIError as e:
+                    print(f"[analyse_photo] {model} try {attempt}: Gemini error {e.code}")
+                    if e.code not in (429, 500, 503):
+                        break  # e.g. 404 wrong model name -> skip to the next model
+                except (ValueError, TypeError) as e:
+                    print(f"[analyse_photo] {model} try {attempt}: bad answer ({e})")
+                except Exception as e:  # e.g. no internet
+                    print(f"[analyse_photo] {model} try {attempt}: {e}")
+                time.sleep(2)
 
-        except errors.APIError as e:
-            print(f"[analyse_photo] try {attempt}: Gemini error {e.code}")
-            if e.code not in (429, 500, 503):  # not a "busy" error -> retrying won't help
-                break
-        except (ValueError, TypeError) as e:  # reply wasn't valid JSON or failed our check
-            print(f"[analyse_photo] try {attempt}: bad answer ({e})")
-        except Exception as e:  # e.g. no internet
-            print(f"[analyse_photo] try {attempt}: {e}")
+    # PLAN C: is this one of our saved demo photos?
+    saved = _load_demo_answers().get(_photo_id(image_bytes))
+    if saved:
+        print("[analyse_photo] using saved demo answer")
+        return {**saved, "ai_ok": True, "from_backup": True}
 
-        time.sleep(2 * attempt)  # wait 2s, then 4s, before trying again
-
+    # PLAN D: ask staff to choose manually
     return dict(FALLBACK)
 
 
