@@ -272,3 +272,94 @@ def test_demo_retake_requires_fresh_selection_and_resets_manual_category(client)
     page = client.get("/snap/results")
     assert b"3.0 kg" in page.data and b"Simulated demo result" in page.data
     assert b"Selected manually" not in page.data
+
+
+def seed_recognition(client, category, *, source="gemini", contaminants=()):
+    recognition = {
+        "waste_type": category, "source": source, "ai_ok": source == "gemini",
+        "tip": "Inspect the waste.", "contaminants": list(contaminants),
+        "clean_enough": source != "unavailable" and not contaminants,
+    }
+    with client:
+        client.get("/snap")
+        assert save_snap_draft(SnapDraft(8.5, recognition))
+
+
+def confirm_category(client, category):
+    return client.post("/snap/results", data={"category": category, "csrf_token": csrf(client, "/snap/results")})
+
+
+def test_match_rejects_anonymous_visitors_and_handles_missing_or_expired_drafts(client):
+    assert client.get("/match").location == "/login"
+    register_session(client)
+    assert b"no waste result in this session" in client.get("/match").data
+    seed_recognition(client, "coffee_grounds")
+    db_path = Path(client.application.instance_path) / "auth-sessions.sqlite3"
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("UPDATE sessions SET expires = 0")
+    assert client.get("/match").location == "/login"
+
+
+def test_recognised_coffee_grounds_has_labelled_sample_match(client):
+    register_session(client)
+    seed_recognition(client, "coffee_grounds")
+    results = client.get("/snap/results").data
+    assert b"Confirm waste category" in results and b"Confirm category" in results
+    assert b'href="/match">Find matching recyclers' in results
+    assert b"Category for matching: <strong>Coffee grounds</strong>" in results
+    page = client.get("/match")
+    for text in (b"8.5 kg", b"Coffee grounds", b"A1 Environment", b"turns them into new products",
+                 b"Gemini recognition", b"Demo data only", b"Collection suitability requires",
+                 b"Pool is still in development"):
+        assert text in page.data
+    assert page.headers["Cache-Control"] == "no-store"
+    assert client.post("/match").status_code == 405
+
+
+def test_demo_fruit_and_vegetables_has_no_sample_and_stays_isolated(client):
+    other = client.application.test_client()
+    enter_demo(client)
+    enter_demo(other)
+    assert post_snap(client).location == "/snap/results"
+    page = client.get("/match")
+    for text in (b"Fruit and vegetables", b"No sample match", b"Simulated demo result",
+                 b"Your demo selections are temporary"):
+        assert text in page.data
+    assert b"A1 Environment" not in page.data
+    assert b"no waste result in this session" in other.get("/match").data
+
+
+@pytest.mark.parametrize(("category", "source", "contaminants", "assessment"), [
+    ("unknown", "unavailable", (), b"Undetermined"),
+    ("bread", "gemini", ("foil",), b"Potential contamination detected"),
+])
+def test_manual_override_keeps_original_contamination(client, category, source, contaminants, assessment):
+    register_session(client)
+    seed_recognition(client, category, source=source, contaminants=contaminants)
+    if category == "unknown":
+        assert b"Confirm a waste category" in client.get("/match").data
+        assert b"Find matching recyclers" not in client.get("/snap/results").data
+    assert confirm_category(client, "coffee_grounds").location == "/snap/results"
+    assert b"Category for matching: <strong>Coffee grounds</strong>" in client.get("/snap/results").data
+    page = client.get("/match")
+    assert b"Coffee grounds (confirmed manually)" in page.data
+    assert b"A1 Environment" in page.data
+    assert assessment in page.data and b"may not apply" in page.data
+    assert b"No contamination indicated" not in page.data
+
+
+def test_sample_provider_is_skipped_for_unsupported_categories_and_can_return_empty(client, monkeypatch):
+    calls = []
+
+    def empty(category):
+        calls.append(category)
+        return []
+
+    monkeypatch.setattr(ai, "match_recyclers", empty)
+    register_session(client)
+    seed_recognition(client, "not_food")
+    assert b"No sample match" in client.get("/match").data
+    assert not calls
+    assert confirm_category(client, "coffee_grounds").location == "/snap/results"
+    assert b"No sample match" in client.get("/match").data
+    assert calls == ["coffee_grounds"]

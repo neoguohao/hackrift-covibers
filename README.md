@@ -32,7 +32,9 @@ Open **Snap** from **My Account** or the demo page. Registered users can upload 
 
 The sample always uses simulated recognition. Registered uploads follow the configured recognition mode. Genuine recognition sends the photo to Google Gemini. Snap accepts at most 5 MiB of image data and allows an additional 64 KiB for the multipart form. The authentication request limit stays at 64 KiB.
 
-After analysis, Snap opens the **Recognition results** page. Check the source, reported contaminants, assessment and recommendation. Inspect the waste before relying on the assessment. Use **Save category** to record a manual category alongside the original recognition. Use **Retake or replace photo** to return to Snap and select a fresh upload or the sample. A successful replacement clears the previous manual selection.
+After analysis, Snap opens the **Recognition results** page. Check the source, reported contaminants, assessment and recommendation. Inspect the waste before relying on the assessment. Use **Confirm category** to record your selection alongside the original recognition. Use **Retake or replace photo** to return to Snap and select a fresh upload or the sample. A successful replacement clears the previous manual selection.
+
+Choose **Find matching recyclers** to see the Match preview. It shows the category used for matching, with a confirmed manual choice taking precedence. The bundled produce photo normally results in fruit and vegetables, which has no sample match. For the coffee-grounds demonstration, use a coffee-grounds result or deliberately confirm **Coffee grounds** as a sample scenario. The listed recycler is demo data. The original contamination assessment may not apply after a category change, and a sample match does not confirm collection eligibility.
 
 Snap keeps only the latest draft in the existing server-side SQLite session database. It is available only to the active session, expires with it and is deleted on logout. Uploaded photos are processed for the request and discarded. Refreshing the results page reads the saved draft without submitting another analysis.
 
@@ -54,7 +56,7 @@ Every result contains `waste_type`, `contaminants`, `clean_enough`, `tip`, `ai_o
 
 The current labels cover coffee grounds, bread, okara, spent grain, fruit and vegetables, mixed cooked food and a single non-food category. The team should agree on recyclable material categories before using these labels for matching. `match_recyclers` and `build_pools` are inherited stubs with fixed example data.
 
-Snap verifies registered users with `login_required`, checks demo sessions server-side and applies CSRF protection to submissions and category changes. A future Match route can use `get_snap_draft()` after the same access checks. Use the manual category when present, otherwise use an available recognised category. If the category is unknown, ask the user to choose one. Preserve the source and original assessment. Keep demo guests on fixture data.
+Snap and Match verify registered users with `login_required` and check demo sessions server-side. Snap applies CSRF protection to submissions and category changes. Match reads the current session draft. Its sample adapter only calls the existing `match_recyclers(waste_type)` stub for coffee grounds. Once WZ provides the real implementation, use it for registered access and keep the demo fixture path separate. Pool will need WZ’s pooling implementation and sample outlets, waste logs and recycler identifiers before the map can show collection groups.
 
 ## Configure Supabase
 

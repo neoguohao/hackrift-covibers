@@ -1,0 +1,12 @@
+{% macro source_label(source) %}
+    {% if source == "gemini" %}Gemini recognition
+    {% elif source == "mock" %}Simulated demo result
+    {% else %}Recognition unavailable{% endif %}
+{% endmacro %}
+
+{% macro assessment(recognition, source) %}
+    {% if source == "unavailable" %}Undetermined
+    {% elif recognition.contaminants %}Potential contamination detected
+    {% elif recognition.clean_enough %}No contamination indicated
+    {% else %}Needs inspection{% endif %}
+{% endmacro %}

@@ -85,6 +85,44 @@
     margin-top: 1rem;
 }
 
+.snap-subpage {
+    padding-block: clamp(1.5rem, 4vw, 3rem);
+}
+
+.snap-subpage h1 {
+    font-size: clamp(2.25rem, 4.75vw, 3.75rem);
+}
+
+.snap-subpage h2 {
+    font-size: clamp(1.6rem, 3.2vw, 2.35rem);
+}
+
+.match-list {
+    padding: 0;
+    list-style: none;
+}
+
+.match-list li {
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: 0.65rem;
+    background: var(--canvas);
+    overflow-wrap: anywhere;
+}
+
+.match-list li + li {
+    margin-top: 0.5rem;
+}
+
+.match-list h3,
+.match-list p {
+    margin: 0;
+}
+
+.match-list p {
+    margin-top: 0.4rem;
+}
+
 .snap-help {
     margin: 0;
     color: var(--muted);

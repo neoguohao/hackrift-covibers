@@ -1,22 +1,19 @@
 {% extends "base.html" %}
+{% from "snap/_recognition.html" import source_label, assessment %}
 {% block title %}Recognition results | WasteMatch{% endblock %}
 {% block extra_head %}
     <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
 {% endblock %}
 
 {% block content %}
-<section class="container snap-layout" aria-labelledby="results-title">
+<section class="container snap-layout snap-subpage" aria-labelledby="results-title">
     <div class="snap-panel">
         <h1 id="results-title">Recognition results</h1>
         {% if draft %}
-        <p class="snap-notice">
-            {% if source == "gemini" %}Gemini recognition
-            {% elif source == "mock" %}Simulated demo result
-            {% else %}Recognition unavailable{% endif %}
-        </p>
+        <p class="snap-notice">{{ source_label(source) }}</p>
         <dl class="snap-result-details">
             <dt>Recognised category</dt>
-            <dd>{{ draft.recognition.waste_type | replace("_", " ") | capitalize if source != "unavailable" else "Unknown" }}</dd>
+            <dd>{{ category_names.get(recognised_category, "Unknown") }}</dd>
             <dt>Waste weight</dt>
             <dd>{{ draft.weight_kg }} kg</dd>
             <dt>Reported contaminants</dt>
@@ -27,12 +24,7 @@
                 {% else %}None reported{% endif %}
             </dd>
             <dt>Cleanliness assessment</dt>
-            <dd>
-                {% if source == "unavailable" %}Undetermined
-                {% elif draft.recognition.contaminants %}Potential contamination detected
-                {% elif draft.recognition.clean_enough %}No contamination indicated
-                {% else %}Needs inspection{% endif %}
-            </dd>
+            <dd>{{ assessment(draft.recognition, source) }}</dd>
             <dt>Recommendation</dt>
             <dd>{{ draft.recognition.tip if source != "unavailable" else "Inspect the waste and choose a category manually." }}</dd>
         </dl>
@@ -44,10 +36,14 @@
     </div>
     {% if draft %}
     <div class="snap-panel">
-        <h2>Manual category</h2>
-        <p>A manual choice records your category separately. It leaves the recognition and cleanliness assessment intact.</p>
+        <h2>Confirm waste category</h2>
+        <p>The original recognition stays on record. Its contamination assessment may not apply if you change the category.</p>
         {% if draft.manual_category %}
-        <p role="status">Selected manually: <strong>{{ draft.manual_category | replace("_", " ") | capitalize }}</strong></p>
+        <p role="status">Selected manually: <strong>{{ category_names.get(draft.manual_category, "Unknown") }}</strong></p>
+        {% endif %}
+        <p>Category for matching: <strong>{{ category_names.get(effective_category, "Choose a category to continue") }}</strong></p>
+        {% if demo %}
+        <p class="snap-help">Your demo selections are temporary and expire with this session.</p>
         {% endif %}
         {% if error %}
         <p class="snap-notice snap-error" role="alert">{{ error }}</p>
@@ -59,13 +55,15 @@
                 <select id="category" name="category" required>
                     <option value="">Choose a category</option>
                     {% for category in categories %}
-                    <option value="{{ category }}" {% if category == draft.manual_category %}selected{% endif %}>{{ category | replace("_", " ") | capitalize }}</option>
+                    <option value="{{ category }}" {% if category == effective_category %}selected{% endif %}>{{ category_names[category] }}</option>
                     {% endfor %}
                 </select>
             </div>
-            <button class="button" type="submit">Save category</button>
+            <button class="button button-secondary" type="submit">Confirm category</button>
         </form>
-        <p class="snap-help snap-result-action">Recycler matching is still in development.</p>
+        {% if effective_category %}
+        <a class="button snap-result-action" href="{{ url_for('snap.match') }}">Find matching recyclers</a>
+        {% endif %}
     </div>
     {% endif %}
 </section>

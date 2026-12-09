@@ -13,17 +13,27 @@ from ..auth.session_store import (
 )
 from . import ai
 from .contracts import WASTE_TYPES
+from .matching import sample_matches
 
 snap = Blueprint("snap", __name__, template_folder="templates", static_folder="static",
                  static_url_path="/snap-assets")
 SAMPLE_IMAGE = "images/kitchen-produce.jpg"
 MAX_WEIGHT_KG = 1000
 MAX_REQUEST_BYTES = ai.MAX_IMAGE_BYTES + 64 * 1024
+CATEGORY_NAMES = {
+    "coffee_grounds": "Coffee grounds",
+    "bread": "Bread",
+    "okara": "Okara",
+    "spent_grain": "Spent grain",
+    "fruit_veg": "Fruit and vegetables",
+    "cooked_mixed": "Mixed cooked food",
+    "not_food": "Non-food waste",
+}
 
 snap.after_request(protect_auth_response)
 
 
-def _snap_access(view):
+def _draft_access(view):
     registered = login_required(view)
 
     @wraps(view)
@@ -36,7 +46,7 @@ def _snap_access(view):
 
 
 @snap.route("/snap", methods=["GET", "POST"])
-@_snap_access
+@_draft_access
 def index(demo: bool):
     if request.method != "POST":
         return _render(demo)
@@ -58,7 +68,7 @@ def index(demo: bool):
 
 
 @snap.route("/snap/results", methods=["GET", "POST"])
-@_snap_access
+@_draft_access
 def results(demo: bool):
     if request.method == "POST":
         protect_forms()
@@ -68,13 +78,34 @@ def results(demo: bool):
     if request.method == "POST":
         category = request.form.get("category")
         if category not in WASTE_TYPES:
-            return _render_results(draft, error="Choose one of the listed waste categories."), 400
+            return _render_results(draft, demo, error="Choose one of the listed waste categories."), 400
         select_snap_category(category)
         return redirect(url_for("snap.results"), 303)
-    return _render_results(draft)
+    return _render_results(draft, demo)
 
 
-def _render_results(draft: SnapDraft, *, error=None):
+@snap.get("/match")
+@_draft_access
+def match(demo: bool):
+    draft = get_snap_draft()
+    if draft is None:
+        return render_template("snap/match.html", draft=None)
+    context = _draft_context(draft)
+    category = context["effective_category"]
+    return render_template(
+        "snap/match.html", draft=draft, demo=demo,
+        matches=sample_matches(category) if category else [], **context,
+    )
+
+
+def _render_results(draft: SnapDraft, demo: bool, *, error=None):
+    return render_template(
+        "snap/results.html", draft=draft, categories=WASTE_TYPES, error=error, demo=demo,
+        **_draft_context(draft),
+    )
+
+
+def _draft_context(draft: SnapDraft):
     recognition = draft.recognition
     contaminants = recognition.get("contaminants")
     tip = recognition.get("tip")
@@ -88,10 +119,15 @@ def _render_results(draft: SnapDraft, *, error=None):
         and isinstance(tip, str) and bool(tip.strip())
         and type(recognition.get("clean_enough")) is bool
     )
-    return render_template(
-        "snap/results.html", draft=draft, categories=WASTE_TYPES, error=error,
-        source=source if complete else "unavailable",
-    )
+    recognised = recognition["waste_type"] if complete else None
+    manual = draft.manual_category if draft.manual_category in WASTE_TYPES else None
+    return {
+        "source": source if complete else "unavailable",
+        "recognised_category": recognised,
+        "effective_category": manual or recognised,
+        "category_changed": manual is not None and manual != recognised,
+        "category_names": CATEGORY_NAMES,
+    }
 
 
 def _weight_kg(text: str) -> float:
