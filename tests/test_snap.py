@@ -252,20 +252,21 @@ def test_manual_category_keeps_original_assessment(client, source, contaminants)
         assert client.post("/snap/results", data={"category": invalid, "csrf_token": token}).status_code == 400
     assert client.post("/snap/results", data={"category": "okara"}).status_code == 400
     assert client.post("/snap/results", data={"category": "okara", "csrf_token": "wrong"}).status_code == 400
-    assert client.post("/snap/results", data={"category": "okara", "csrf_token": token}).location == "/snap/results"
+    needs_confirmation = source == "unavailable" or contaminants is None
+    assert confirm_category(client, "okara", food_confirmed=needs_confirmation).location == "/snap/results"
     with client:
         response = client.get("/snap/results")
         assert b"Selected manually: <strong>Okara</strong>" in response.data
         assert b"No contamination indicated" not in response.data
-        assert get_snap_draft() == SnapDraft(1.5, recognition, "okara")
+        draft = get_snap_draft()
+        assert draft.recognition == recognition and draft.weight_kg == 1.5
+        assert draft.manual_category == "okara" and draft.food_confirmed == needs_confirmation
 
 
 def test_demo_retake_requires_fresh_selection_and_resets_manual_category(client):
     enter_demo(client)
     assert post_snap(client).location == "/snap/results"
-    assert client.post("/snap/results", data={
-        "category": "bread", "csrf_token": csrf(client, "/snap/results"),
-    }).location == "/snap/results"
+    assert confirm_category(client, "bread").location == "/snap/results"
     assert b'href="/snap">Retake or replace photo' in client.get("/snap/results").data
     assert b'name="photo_source" value="sample" required' in client.get("/snap").data
     assert post_snap(client, source="").status_code == 400
@@ -287,8 +288,14 @@ def seed_recognition(client, category, *, source="gemini", contaminants=()):
         assert save_snap_draft(SnapDraft(8.5, recognition))
 
 
-def confirm_category(client, category):
-    return client.post("/snap/results", data={"category": category, "csrf_token": csrf(client, "/snap/results")})
+def confirm_category(client, category, *, food_confirmed=True):
+    page = client.get("/snap/results").data
+    return client.post("/snap/results", data={
+        "category": category,
+        "csrf_token": re.search(rb'name="csrf_token" value="([^"]+)"', page)[1].decode(),
+        "revision": re.search(rb'name="revision" value="([^"]*)"', page)[1].decode(),
+        "food_confirmed": "yes" if food_confirmed else "",
+    })
 
 
 def test_match_rejects_anonymous_visitors_and_handles_missing_or_expired_drafts(client):
@@ -340,12 +347,12 @@ def test_manual_override_keeps_original_contamination(client, category, source, 
     register_session(client)
     seed_recognition(client, category, source=source, contaminants=contaminants)
     if category == "unknown":
-        assert b"Confirm a waste category" in client.get("/match").data
+        assert b"Confirm that the photo shows food waste" in client.get("/match").data
         assert b"Find matching recyclers" not in client.get("/snap/results").data
     assert confirm_category(client, "coffee_grounds").location == "/snap/results"
     assert b"Category for matching: <strong>Coffee grounds</strong>" in client.get("/snap/results").data
     page = client.get("/match")
-    assert b"Coffee grounds (confirmed manually)" in page.data
+    assert b"Coffee grounds (user-provided, unverified)" in page.data
     assert b"A1 Environment" in page.data
     assert assessment in page.data and b"may not apply" in page.data
     assert b"No contamination indicated" not in page.data
@@ -356,7 +363,7 @@ def test_manual_non_coffee_category_drives_match(client):
     seed_recognition(client, "unknown", source="unavailable")
     assert confirm_category(client, "okara").location == "/snap/results"
     page = client.get("/match")
-    assert b"Okara" in page.data and b"(confirmed manually)" in page.data
+    assert b"Okara" in page.data and b"(user-provided, unverified)" in page.data
     assert b"Ento Industries Ltd" in page.data and b"Undetermined" in page.data
 
 
@@ -370,8 +377,9 @@ def test_match_provider_is_skipped_for_unsupported_categories_and_can_return_emp
     monkeypatch.setattr("app.wastematch.snap.match_recyclers", empty)
     register_session(client)
     seed_recognition(client, "not_food")
-    assert b"Non-food items are outside the scope" in client.get("/match").data
+    assert client.get("/match").location == "/snap/results"
     assert not calls
+    seed_recognition(client, "bread")
     assert confirm_category(client, "coffee_grounds").location == "/snap/results"
     assert b"No recycler matches with valid terms" in client.get("/match").data
     assert calls == ["coffee_grounds"]
@@ -571,7 +579,7 @@ def test_demo_selection_and_group_navigation_stay_in_its_draft(client, offline_p
     assert b'href="/pool?pool=2"' in client.get("/analytics?pool=2").data
     assert client.get("/pool?pool=3").status_code == 404
     assert len(offline_provider) == registered_checks
-    assert b"No sample collection scenario" in other.get("/pool?waste_type=coffee_grounds").data
+    assert other.get("/pool?waste_type=coffee_grounds").location == "/snap/results"
     assert len(offline_provider) > registered_checks
 
 
@@ -630,3 +638,78 @@ def test_weekly_empty_and_unavailable_states(client, monkeypatch, unavailable):
     assert page.status_code == (503 if unavailable else 200)
     assert (b"temporarily unavailable" if unavailable else b"No complete seven-day period") in page.data
     assert b"weekly-chart-data" not in page.data and b"private path" not in page.data
+
+
+def test_confirmed_nonfood_blocks_bypasses_until_photo_is_replaced(client, monkeypatch):
+    register_session(client)
+    seed_recognition(client, "not_food")
+    page = client.get("/snap/results").data
+    assert b"Non-food waste" in page and b"Replace the photo" in page
+    assert b'name="category"' not in page and b"Find matching recyclers" not in page
+    forged = client.post("/snap/results", data={
+        "csrf_token": csrf(client, "/snap"), "food_confirmed": "yes", "category": "bread",
+    })
+    assert forged.status_code == 400 and b"Non-food waste" in forged.data
+    for path in ("/match?category=bread", "/pool?view=walkthrough", "/analytics?pool=1"):
+        assert client.get(path).location == "/snap/results"
+    assert client.get("/analytics/weekly").status_code == 200
+    assert post_snap(client, source="upload", photo=b"invalid").status_code == 400
+    assert client.get("/match").location == "/snap/results"
+    monkeypatch.setattr(ai, "analyse_photo", lambda image: {
+        "waste_type": "bread", "source": "gemini", "ai_ok": True,
+        "contaminants": [], "clean_enough": True, "tip": "Keep the bread separate.",
+    })
+    assert post_snap(client, source="upload", photo=png()).location == "/snap/results"
+    assert b"Find matching recyclers" in client.get("/snap/results").data
+    assert b"food_confirmed" not in client.get("/snap/results").data
+    assert b"Explore collection pools" in client.get("/match").data
+
+
+def test_unavailable_requires_attestation_and_preserves_unknown_assessment(client):
+    register_session(client)
+    seed_recognition(client, "unknown", source="unavailable")
+    assert b"Find matching recyclers" not in client.get("/snap/results").data
+    assert b"Explore collection pools" not in client.get("/match?category=bread").data
+    assert b"pool-map-data" not in client.get("/pool?view=walkthrough").data
+    denied = confirm_category(client, "bread", food_confirmed=False)
+    assert denied.status_code == 400 and b"Confirm this photo shows food waste" in denied.data
+    assert confirm_category(client, "bread").location == "/snap/results"
+    for path in ("/snap/results", "/match", "/pool"):
+        page = client.get(path).data.lower()
+        assert b"user-provided" in page and b"unverified" in page
+        assert b"undetermined" in page and b"no contamination indicated" not in page
+    pool = client.get("/pool")
+    assert b"No collection eligibility has been confirmed" in pool.data
+    assert map_data(pool)["total_kg"] == 182.7
+
+
+def test_attestation_from_previous_photo_cannot_classify_a_replacement(client):
+    register_session(client)
+    seed_recognition(client, "unknown", source="unavailable")
+    page = client.get("/snap/results").data
+    revision = re.search(rb'name="revision" value="([^"]+)"', page)[1].decode()
+    token = csrf(client, "/snap/results")
+    seed_recognition(client, "unknown", source="unavailable")
+    response = client.post("/snap/results", data={
+        "category": "bread", "csrf_token": token, "revision": revision, "food_confirmed": "yes",
+    })
+    assert response.status_code == 409
+    assert b"Explore collection pools" not in client.get("/match").data
+
+
+@pytest.mark.parametrize("category,source", [("not_food", "gemini"), ("unknown", "unavailable")])
+def test_old_drafts_cannot_bypass_recognition_safeguards(client, category, source):
+    register_session(client)
+    seed_recognition(client, category, source=source)
+    db_path = Path(client.application.instance_path) / "auth-sessions.sqlite3"
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute(
+            "UPDATE snap_drafts SET recognition = "
+            "json_set(json_remove(recognition, '$.revision'), '$.manual_category', 'bread')"
+        )
+    assert b"Find matching recyclers" not in client.get("/snap/results").data
+    assert b"Explore collection pools" not in client.get("/match").data
+    assert b"pool-map-data" not in client.get("/pool").data
+    if source == "unavailable":
+        assert confirm_category(client, "bread").status_code == 303
+        assert b"Explore collection pools" in client.get("/match").data

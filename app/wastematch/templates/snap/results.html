@@ -34,12 +34,21 @@
         {% endif %}
         <a class="button button-secondary snap-result-action" href="{{ url_for('snap.index') }}">{{ "Retake or replace photo" if draft else "Go to Snap" }}</a>
     </div>
-    {% if draft %}
+    {% if draft and non_food %}
+    <div class="snap-panel">
+        <h2>Replace the photo</h2>
+        <p class="snap-notice{% if error %} snap-error{% endif %}"{% if error %} role="alert"{% endif %}>{{ replace_photo }}</p>
+    </div>
+    {% elif draft %}
     <div class="snap-panel">
         <h2>Confirm waste category</h2>
-        <p>The original recognition stays on record. Its contamination assessment may not apply if you change the category.</p>
-        {% if draft.manual_category %}
-        <p role="status">Selected manually: <strong>{{ category_names.get(draft.manual_category, "Unknown") }}</strong></p>
+        {% if source == "unavailable" %}
+        <p>You can classify food waste yourself to explore sample recyclers. Contamination and cleanliness remain undetermined.</p>
+        {% else %}
+        <p>The original recognition stays on record. Changing the category does not establish collection eligibility.</p>
+        {% endif %}
+        {% if manual_category %}
+        <p role="status">Selected manually: <strong>{{ category_names[manual_category] }}</strong> (user-provided, unverified)</p>
         {% endif %}
         <p>Category for matching: <strong>{{ category_names.get(effective_category, "Choose a category to continue") }}</strong></p>
         {% if demo %}
@@ -50,6 +59,7 @@
         {% endif %}
         <form class="snap-form" method="post" action="{{ url_for('snap.results') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="revision" value="{{ draft.revision or '' }}">
             <div class="snap-field">
                 <label for="category">Waste category</label>
                 <select id="category" name="category" required>
@@ -59,6 +69,9 @@
                     {% endfor %}
                 </select>
             </div>
+            {% if source == "unavailable" %}
+            <label><input type="checkbox" name="food_confirmed" value="yes" required> I confirm this photo shows food waste.</label>
+            {% endif %}
             <button class="button button-secondary" type="submit">Confirm category</button>
         </form>
         {% if effective_category %}

@@ -15,6 +15,7 @@
         {% if summary %}
         <p class="snap-notice"><strong>Simulated data.</strong> These figures describe the {{ category_names[scenario.waste_type] | lower }} sample in Pool. No waste was collected or recycled in this scenario.</p>
         <p>Your session’s waste weight is separate from these figures.</p>
+        {% if manual_category %}<p class="snap-help">The waste category is user-provided and unverified.</p>{% endif %}
         <dl class="analytics-totals">
             <div><dt>Potential waste diverted</dt><dd>{{ summary.kg_diverted }} kg</dd></div>
             <div><dt>Participating outlets</dt><dd>{{ scenario.outlets | length }}</dd></div>

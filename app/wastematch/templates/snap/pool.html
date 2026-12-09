@@ -25,6 +25,7 @@
         <p>Your {{ draft.weight_kg }} kg of {{ category_names[effective_category] | lower }} is separate from the sample total.
             Original assessment: {{ assessment(draft.recognition, source) | trim | lower }}.
             No collection eligibility has been confirmed for your waste.</p>
+        {% if manual_category %}<p class="snap-help">The waste category is user-provided and unverified.</p>{% endif %}
         {% if category_changed %}
         <p class="snap-help">The original assessment may not apply to the category you confirmed.</p>
         {% endif %}

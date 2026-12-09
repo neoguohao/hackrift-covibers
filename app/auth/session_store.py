@@ -26,6 +26,8 @@ class SnapDraft:
     weight_kg: float
     recognition: RecognitionResult
     manual_category: str | None = None
+    food_confirmed: bool = False
+    revision: str | None = None
 
 
 def _cipher() -> Fernet:
@@ -68,7 +70,8 @@ def save_snap_draft(draft: SnapDraft) -> bool:
             "SELECT id, ?, ? FROM sessions WHERE id = ? AND expires > ? "
             "ON CONFLICT(session_id) DO UPDATE SET weight_kg = excluded.weight_kg, "
             "recognition = excluded.recognition",
-            (draft.weight_kg, json.dumps(draft.recognition), _digest(session["sid"]), int(time.time())),
+            (draft.weight_kg, json.dumps({**draft.recognition, "revision": secrets.token_urlsafe(16)}),
+             _digest(session["sid"]), int(time.time())),
         )
         return cursor.rowcount == 1
 
@@ -87,18 +90,22 @@ def get_snap_draft() -> SnapDraft | None:
         return None
     recognition = json.loads(row[1])
     manual_category = recognition.pop("manual_category", None)
-    return SnapDraft(row[0], recognition, manual_category)
+    food_confirmed = recognition.pop("food_confirmed", False) is True
+    revision = recognition.pop("revision", None)
+    return SnapDraft(row[0], recognition, manual_category, food_confirmed, revision)
 
 
-def select_snap_category(category: str) -> bool:
-    """Update only the manual selection for an active session's draft."""
+def select_snap_category(category: str, revision: str | None, *, food_confirmed: bool) -> bool:
+    """Update the manual selection only if the photographed draft is still current."""
     if "sid" not in session:
         return False
     with _snap_database() as db:
         cursor = db.execute(
-            "UPDATE snap_drafts SET recognition = json_set(recognition, '$.manual_category', ?) "
-            "WHERE session_id IN (SELECT id FROM sessions WHERE id = ? AND expires > ?)",
-            (category, _digest(session["sid"]), int(time.time())),
+            "UPDATE snap_drafts SET recognition = "
+            "json_set(recognition, '$.manual_category', ?, '$.food_confirmed', json(?)) "
+            "WHERE json_extract(recognition, '$.revision') IS ? "
+            "AND session_id IN (SELECT id FROM sessions WHERE id = ? AND expires > ?)",
+            (category, json.dumps(food_confirmed), revision, _digest(session["sid"]), int(time.time())),
         )
         return cursor.rowcount == 1
 

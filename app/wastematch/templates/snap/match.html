@@ -15,7 +15,7 @@
         {% else %}
         <dl class="snap-result-details">
             <dt>Category for matching</dt>
-            <dd>{{ category_names.get(effective_category, "Unknown") }}{% if draft.manual_category %} (confirmed manually){% endif %}</dd>
+            <dd>{{ category_names.get(effective_category, "Unknown") }}{% if manual_category %} (user-provided, unverified){% endif %}</dd>
             <dt>Waste weight</dt>
             <dd>{{ draft.weight_kg }} kg</dd>
             <dt>Recognition source</dt>
@@ -38,9 +38,7 @@
         <h2>Recycler matches</h2>
         <p class="snap-help">Demo data only. Minimum weights and fees are simulated. Verify acceptance and collection requirements directly with a recycler.</p>
         {% if not effective_category %}
-        <p>Confirm a waste category on the results page to find compatible recyclers.</p>
-        {% elif effective_category == "not_food" %}
-        <p>Non-food items are outside the scope of these food waste recycler listings.</p>
+        <p>Confirm that the photo shows food waste and choose a category on the results page to explore compatible recyclers.</p>
         {% elif not matches %}
         <p>No recycler matches with valid terms are available for this category.</p>
         {% else %}

@@ -34,6 +34,8 @@ CATEGORY_NAMES = {
     "cooked_mixed": "Mixed cooked food",
     "not_food": "Non-food waste",
 }
+FOOD_CATEGORIES = tuple(category for category in WASTE_TYPES if category != "not_food")
+REPLACE_PHOTO = "Non-food items are outside the scope of food waste collection. Replace this photo with a photo of food waste."
 
 @snap.after_request
 def _protect_feature_response(response):
@@ -87,10 +89,18 @@ def results(demo: bool):
     if draft is None:
         return render_template("snap/results.html", draft=None)
     if request.method == "POST":
+        context = _draft_context(draft)
+        if context["non_food"]:
+            return _render_results(draft, demo, error=REPLACE_PHOTO), 400
         category = request.form.get("category")
-        if category not in WASTE_TYPES:
-            return _render_results(draft, demo, error="Choose one of the listed waste categories."), 400
-        select_snap_category(category)
+        if category not in FOOD_CATEGORIES:
+            return _render_results(draft, demo, error="Choose one of the listed food waste categories."), 400
+        needs_confirmation = context["source"] == "unavailable"
+        if needs_confirmation and request.form.get("food_confirmed") != "yes":
+            return _render_results(draft, demo, error="Confirm this photo shows food waste, or replace it."), 400
+        if ((request.form.get("revision") or None) != draft.revision
+                or not select_snap_category(category, draft.revision, food_confirmed=needs_confirmation)):
+            return _render_results(draft, demo, error="The photo changed. Reload the results and confirm the category again."), 409
         return redirect(url_for("snap.results"), 303)
     return _render_results(draft, demo)
 
@@ -102,10 +112,12 @@ def match(demo: bool):
     if draft is None:
         return render_template("snap/match.html", draft=None)
     context = _draft_context(draft)
+    if context["non_food"]:
+        return redirect(url_for("snap.results"))
     category = context["effective_category"]
     return render_template(
         "snap/match.html", draft=draft, demo=demo,
-        matches=match_recyclers(category) if category and category != "not_food" else [], **context,
+        matches=match_recyclers(category) if category else [], **context,
     )
 
 
@@ -116,6 +128,8 @@ def pool(demo: bool):
     if draft is None:
         return render_template("snap/pool.html", draft=None)
     context = _draft_context(draft)
+    if context["non_food"]:
+        return redirect(url_for("snap.results"))
     return render_template("snap/pool.html", draft=draft,
                            **_collection_view(context["effective_category"]), **context)
 
@@ -127,6 +141,8 @@ def analytics(demo: bool):
     if draft is None:
         return render_template("snap/analytics.html", draft=None)
     context = _draft_context(draft)
+    if context["non_food"]:
+        return redirect(url_for("snap.results"))
     view = _collection_view(context["effective_category"])
     scenario = view["scenario"]
     summary = None
@@ -169,7 +185,8 @@ def _collection_view(category):
 
 def _render_results(draft: SnapDraft, demo: bool, *, error=None):
     return render_template(
-        "snap/results.html", draft=draft, categories=WASTE_TYPES, error=error, demo=demo,
+        "snap/results.html", draft=draft, categories=FOOD_CATEGORIES, error=error, demo=demo,
+        replace_photo=REPLACE_PHOTO,
         **_draft_context(draft),
     )
 
@@ -189,11 +206,16 @@ def _draft_context(draft: SnapDraft):
         and type(recognition.get("clean_enough")) is bool
     )
     recognised = recognition["waste_type"] if complete else None
-    manual = draft.manual_category if draft.manual_category in WASTE_TYPES else None
+    non_food = recognised == "not_food"
+    manual = None
+    if not non_food and (complete or draft.food_confirmed) and draft.manual_category in FOOD_CATEGORIES:
+        manual = draft.manual_category
     return {
         "source": source if complete else "unavailable",
         "recognised_category": recognised,
-        "effective_category": manual or recognised,
+        "effective_category": None if non_food else manual or recognised,
+        "manual_category": manual,
+        "non_food": non_food,
         "category_changed": manual is not None and manual != recognised,
         "category_names": CATEGORY_NAMES,
     }
