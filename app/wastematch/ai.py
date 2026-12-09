@@ -5,6 +5,8 @@ import hashlib
 from io import BytesIO
 import json
 import logging
+from pathlib import Path
+import re
 import time
 
 from flask import current_app
@@ -21,6 +23,9 @@ MAX_EDGE = 4096
 MAX_PIXELS = 12_000_000
 PROVIDER_SECONDS = 8
 REQUEST_SECONDS = 4
+RETRY_DELAY = 0.25
+BUSY_CODES = (408, 429, 500, 502, 503, 504)
+DEMO_FILE = Path(__file__).with_name("demo_answers.json")
 # Exact shipped kitchen-produce.jpg demo fixture.
 DEMO_SHA256 = "27c6bf54c67bcfb29b44b95525d7b59cf4d15a3dfff32e7676456a36e829ad57"
 
@@ -78,8 +83,39 @@ def _unavailable(reason) -> RecognitionResult:
     }
 
 
+def _photo_id(image_bytes):
+    """Fingerprint of the photo: the same file always gives the same value."""
+    return hashlib.sha256(image_bytes).hexdigest()
+
+
+def _saved_answer(image_bytes) -> RecognitionResult | None:
+    """A saved real Gemini answer for this exact photo, labelled as a demo result."""
+    try:
+        saved = json.loads(DEMO_FILE.read_text(encoding="utf-8")).get(_photo_id(image_bytes))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, AttributeError, RecursionError):
+        logger.warning("Saved demo answers could not be read")
+        return None
+    if saved is None:
+        return None
+    try:
+        checked = _check_answer(json.dumps(saved))
+    except (TypeError, ValueError, RecursionError):
+        logger.warning("Ignoring an invalid saved demo answer")
+        return None
+    # Not a live answer for this request, so it must not be labelled "gemini".
+    return {**checked, "tip": f"Saved demo answer (not live): {checked['tip']}"[:200],
+            "ai_ok": False, "source": "mock"}
+
+
+def _outage_fallback(image_bytes) -> RecognitionResult:
+    """Auto mode only: every model was busy. Saved answers first, then the shipped fixture."""
+    return _saved_answer(image_bytes) or _demo(image_bytes)
+
+
 def _demo(image_bytes) -> RecognitionResult:
-    if hashlib.sha256(image_bytes).hexdigest() != DEMO_SHA256:
+    if _photo_id(image_bytes) != DEMO_SHA256:
         return _unavailable("No demo result for this image.")
     return {
         "waste_type": "fruit_veg", "contaminants": [], "clean_enough": True,
@@ -94,31 +130,75 @@ def analyse_mock_photo(image_bytes: bytes) -> RecognitionResult:
     return _demo(image_bytes)
 
 
-async def _generate(key, model, image_bytes, mime):
+def _models(config):
+    """Return distinct model IDs in configured order. Invalid settings fail closed."""
+    configured = config.get("GEMINI_MODELS") or ""
+    entries = [item.strip() for item in configured.split(",") if item.strip()]
+    if not entries:
+        entries = [(config.get("GEMINI_MODEL") or "").strip()]
+    models = []
+    for entry in entries:
+        model = entry.removeprefix("models/")
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", model):
+            return []
+        if model not in models:
+            models.append(model)
+    return models
+
+
+async def _request_model(key, model, image_bytes, mime):
     options = types.HttpOptions(
         timeout=int(REQUEST_SECONDS * 1000), retry_options=types.HttpRetryOptions(attempts=1),
+        headers={"X-Server-Timeout": "10"},  # Provider-side header, independent of our deadline.
         async_client_args={"transport": httpx.AsyncHTTPTransport(retries=0)},
     )
     with genai.Client(api_key=key, vertexai=False, http_options=options) as client:
         async with client.aio as provider:
-            for attempt in range(2):
+            response = await provider.models.generate_content(
+                model=model,
+                contents=[types.Part.from_bytes(data=image_bytes, mime_type=mime), PROMPT],
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json", max_output_tokens=1024,
+                ),
+            )
+            return _check_answer(response.text)
+
+
+async def _generate(key, models, image_bytes, mime, deadline):
+    # One backup slot across the whole request. With one model, retry it only on outage.
+    backup = models[1] if len(models) > 1 else models[0]
+    missing_model = None
+    try:
+        async with asyncio.timeout(max(0, deadline - time.monotonic())):
+            for attempt, model in enumerate((models[0], backup)):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or (attempt and remaining < REQUEST_SECONDS):
+                    break
                 try:
-                    response = await asyncio.wait_for(provider.models.generate_content(
-                        model=model,
-                        contents=[types.Part.from_bytes(data=image_bytes, mime_type=mime), PROMPT],
-                        config=types.GenerateContentConfig(
-                            response_mime_type="application/json", max_output_tokens=1024,
-                        ),
-                    ), timeout=REQUEST_SECONDS)
-                    return _check_answer(response.text)
+                    result = await asyncio.wait_for(
+                        _request_model(key, model, image_bytes, mime), min(remaining, REQUEST_SECONDS)
+                    )
+                    if time.monotonic() >= deadline:
+                        break
+                    return result
                 except errors.APIError as exc:
-                    if exc.code not in (408, 429, 500, 502, 503, 504):
+                    if exc.code == 404 and not attempt and backup != model:
+                        logger.warning("Primary Gemini model unavailable (HTTP 404)")
+                        missing_model = exc
+                        continue
+                    if exc.code not in BUSY_CODES:
                         raise
                     logger.warning("Gemini transient HTTP status %d", exc.code)
                 except (TimeoutError, httpx.TransportError):
                     logger.warning("Gemini transport unavailable")
-                if attempt == 0:
-                    await asyncio.sleep(0.25)
+                if not attempt and deadline - time.monotonic() >= REQUEST_SECONDS + RETRY_DELAY:
+                    await asyncio.sleep(RETRY_DELAY)
+                else:
+                    break
+    except TimeoutError:
+        logger.warning("Gemini overall deadline exhausted")
+    if missing_model is not None:
+        raise missing_model
     raise TimeoutError
 
 
@@ -133,18 +213,16 @@ def analyse_photo(image_bytes, mime_type="image/jpeg"):
     mode = config["RECOGNITION_MODE"]
     if mode == "mock":
         return _demo(image_bytes)
-    key, model = config["GEMINI_API_KEY"], config["GEMINI_MODEL"]
-    if mode not in ("gemini", "auto") or not key or not model:
+    key, models = config["GEMINI_API_KEY"], _models(config)
+    if mode not in ("gemini", "auto") or not key or not models:
         logger.warning("Gemini configuration missing or invalid")
         return _unavailable("Recognition configuration is incomplete.")
     try:
-        return asyncio.run(asyncio.wait_for(
-            _generate(key, model, image_bytes, mime), timeout=deadline - time.monotonic()
-        ))
+        return asyncio.run(_generate(key, models, image_bytes, mime, deadline))
     except (TimeoutError, httpx.TransportError):
         logger.warning("Gemini unavailable after bounded attempts")
         if mode == "auto":
-            return _demo(image_bytes)
+            return _outage_fallback(image_bytes)
         return _unavailable("Recognition is temporarily unavailable.")
     except errors.APIError as exc:
         logger.warning("Gemini request rejected (HTTP %d)", exc.code)

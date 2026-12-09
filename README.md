@@ -47,10 +47,15 @@ Snap uses `app.wastematch.ai.analyse_photo(image_bytes, mime_type="image/jpeg")`
 | `RECOGNITION_MODE` | Defaults to `mock` for offline demos. Use `gemini` for real recognition or `auto` for real recognition with controlled demo fallback. |
 | `GEMINI_API_KEY` | Server-side Gemini API key for `gemini` and `auto`. Leave blank in mock mode. |
 | `GEMINI_MODEL` | Defaults to `gemini-3.5-flash-lite`. Select an image-capable model available to your project. |
+| `GEMINI_MODELS` | Optional comma-separated list of model IDs, primary first. A nonempty list takes precedence over `GEMINI_MODEL`. Process environment overrides the local file for each setting. |
 
-Both providers accept single-frame JPEG or PNG bytes, up to 5 MiB, 4096 pixels on either edge and 12 million pixels total. Invalid images raise `ValueError` before provider selection. Gemini receives the original image bytes. The provider has an eight-second budget, with up to two attempts, each limited to four seconds.
+Spaces, empty entries and duplicate IDs are ignored. An optional `models/` prefix is removed. Invalid IDs disable provider recognition for the request. An empty list uses the single-model setting. Verify each selected model supports image input and is available to the deployed API key before relying on it.
 
-Mock mode recognises the exact file `app/static/images/kitchen-produce.jpg` as a scripted fruit-and-vegetable example. A resized or re-encoded copy counts as an unknown image. Auto mode can use that fixture after a timeout, rate limit or temporary outage. Unknown images, provider configuration errors and malformed responses receive manual selection guidance when recognition is unavailable.
+Both providers accept single-frame JPEG or PNG bytes, up to 5 MiB, 4096 pixels on either edge and 12 million pixels total. Invalid images raise `ValueError` before provider selection. Gemini receives the original image bytes. All models share an eight-second deadline and two attempts. Each call has a four-second limit and SDK retries are disabled. The ten-second server timeout header is independent of the client deadline.
+
+A timeout, transport failure or HTTP 408, 429, 500, 502, 503 or 504 permits a second attempt on the first distinct backup (or the same model when configured alone). The retry delay and a full second call must fit in the remaining time. A primary HTTP 404 permits an immediate attempt on a distinct backup. Credential, permission and other request errors, and malformed recognition answers, stop recognition.
+
+In `auto`, only transient failures or exhausted time can trigger simulated recognition. Any model rejection in the failure sequence disables replay. Replay validates a saved answer for the exact photo hash. The shipped kitchen sample has its own deterministic result. Other photos receive manual selection guidance when no approved answer matches. Saved answers from Wenzhuo's reviewed commit `0c21575` await their corresponding approved photos. Demo guests always use the offline kitchen sample.
 
 Every result contains `waste_type`, `contaminants`, `clean_enough`, `tip`, `ai_ok` and `source`. Only validated Gemini results have `source=gemini` and `ai_ok=True`. Display **Simulated demo result** for `source=mock`. For `source=unavailable`, prompt for manual selection and treat cleanliness as undetermined.
 
