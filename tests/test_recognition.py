@@ -92,7 +92,7 @@ def test_invalid_uploads_stop_before_recognition(mode, config, monkeypatch):
                     photo(size=(ai.MAX_EDGE + 1, 1)), DEMO[:len(DEMO)//2]):
         with pytest.raises(ValueError):
             ai.analyse_photo(invalid)
-    monkeypatch.setattr(ai, "MAX_PIXELS", 100)
+    monkeypatch.setattr(ai, "MAX_DECODED_PIXELS", 100)
     with pytest.raises(ValueError):
         ai.analyse_photo(photo())
 

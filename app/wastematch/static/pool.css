@@ -15,6 +15,11 @@
 }
 
 .pool-marker {
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-size: 0.65rem;
+    font-weight: 700;
     box-sizing: border-box;
     border: 3px solid #fffdf6;
     box-shadow: 0 0 0 1px var(--forest);
@@ -25,9 +30,19 @@
     background: var(--forest);
 }
 
-.pool-marker-collection {
+.pool-marker-ready {
+    border-radius: 0.2rem;
+    background: var(--forest);
+}
+
+.pool-marker-below {
     border-radius: 0.2rem;
     background: #875122;
+}
+
+.pool-marker-associated {
+    border-radius: 50%;
+    background: #244f8f;
 }
 
 .pool-outlets {

@@ -19,11 +19,13 @@
             <nav class="site-nav" aria-label="Main navigation">
                 {% if session_kind == "registered" %}
                 <a class="nav-link" href="{{ url_for('snap.index') }}">Snap</a>
+                <a class="nav-link" href="{{ url_for('snap.outlet') }}">Sample outlet</a>
                 <a class="nav-link" href="{{ url_for('snap.weekly_analytics') }}">Weekly impact</a>
                 <a class="nav-link" href="{{ url_for('auth.account') }}">My Account</a>
                 {% include "auth/_logout.html" %}
                 {% elif session_kind == "demo" %}
                 <a class="nav-link" href="{{ url_for('snap.index') }}">Snap</a>
+                <a class="nav-link" href="{{ url_for('snap.outlet') }}">Sample outlet</a>
                 <a class="nav-link" href="{{ url_for('snap.weekly_analytics') }}">Weekly impact</a>
                 <a class="nav-link" href="{{ url_for('auth.demo') }}">Demo session</a>
                 {% include "auth/_logout.html" %}

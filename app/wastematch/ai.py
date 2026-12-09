@@ -20,9 +20,11 @@ from .contracts import WASTE_TYPES as AGREED_WASTE_TYPES, RecognitionResult
 
 logger = logging.getLogger(__name__)
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
-# Safety limits for absurd files only: normal 12-48 MP phone photos must pass.
+# Large JPEGs are subsampled before decoding. PNG keeps its original safety limits.
 MAX_EDGE = 10_000
 MAX_PIXELS = 50_000_000
+MAX_DECODED_PIXELS = 12_000_000
+MAX_PNG_EDGE = 4096
 # Every photo is re-encoded to this before it is sent to Gemini.
 SEND_EDGE = 1600
 SEND_QUALITY = 85
@@ -47,7 +49,7 @@ Reply only in JSON with these keys:
 def _prepare_image(image_bytes) -> bytes:
     """Check an upload and return a small, upright, plain JPEG of it for Gemini.
 
-    Accepts JPEG and PNG, including phone JPEGs with hidden extra frames (MPO: HDR gain
+    Accepts JPEG and PNG, including two-frame phone JPEGs (MPO: HDR gain
     map or depth), of which only the first frame is used. Rotation from the phone's EXIF
     is applied, the image becomes RGB with its longest side at most SEND_EDGE, and all
     metadata (including GPS location) is dropped. Raises ValueError for anything else.
@@ -56,16 +58,28 @@ def _prepare_image(image_bytes) -> bytes:
         raise ValueError("Choose an image up to 5 MiB.")
     try:
         with Image.open(BytesIO(image_bytes), formats=("JPEG", "PNG")) as image:
-            too_big = max(image.size) > MAX_EDGE or image.width * image.height > MAX_PIXELS
+            edge_limit, pixel_limit = ((MAX_PNG_EDGE, MAX_DECODED_PIXELS)
+                                       if image.format == "PNG" else (MAX_EDGE, MAX_PIXELS))
+            too_big = max(image.size) > edge_limit or image.width * image.height > pixel_limit
+            frames = getattr(image, "n_frames", 1)
+            unsupported_frames = frames != 1 and (image.format, frames) != ("MPO", 2)
             if not too_big:
                 image.verify()  # cheap structure check (e.g. PNG checksums) before decoding
     except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
         raise ValueError("Choose a readable JPEG or PNG image.") from None
     if too_big:
         raise ValueError("Image dimensions exceed the limit.")
+    if unsupported_frames:
+        raise ValueError("Choose a single-frame JPEG or PNG image.")
     try:
         with Image.open(BytesIO(image_bytes), formats=("JPEG", "PNG")) as image:
-            image.seek(0)                          # first frame only
+            image.seek(0)
+            pixels = image.width * image.height
+            if pixels > MAX_DECODED_PIXELS:
+                scale = 4 if pixels > 4 * MAX_DECODED_PIXELS else 2
+                image.draft("RGB", (image.width // scale, image.height // scale))
+            if image.width * image.height > MAX_DECODED_PIXELS:
+                raise ValueError("Image dimensions exceed the decode limit.")
             upright = ImageOps.exif_transpose(image)  # decodes the frame; truncated files fail here
             if upright.mode in ("RGBA", "LA", "PA") or "transparency" in upright.info:
                 rgba = upright.convert("RGBA")     # transparent PNG: put it on white, not black

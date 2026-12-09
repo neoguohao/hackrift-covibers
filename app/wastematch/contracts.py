@@ -43,6 +43,7 @@ class BuiltPool(CollectionPool):
 
 
 class PoolOutlet(TypedDict):
+    area: str
     id: str
     name: str
     lat: float

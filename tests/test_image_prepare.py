@@ -42,6 +42,13 @@ def test_12mp_phone_photo_is_accepted_and_sent_resized(wire):
     assert image.size == (1600, 1200)  # longest side 1600, aspect ratio kept
 
 
+def test_large_jpeg_is_subsampled_before_full_decode(wire):
+    pending, calls = wire
+    pending.append(CLEAN)
+    assert ai.analyse_photo(jpeg((8064, 6048)))["source"] == "gemini"
+    assert sent_image(calls).size == (1600, 1200)
+
+
 def test_two_frame_mpo_is_accepted_and_sent_as_one_frame(wire):
     original = mpo()
     assert getattr(Image.open(BytesIO(original)), "n_frames", 1) == 2
@@ -52,6 +59,15 @@ def test_two_frame_mpo_is_accepted_and_sent_as_one_frame(wire):
     assert image.format == "JPEG" and getattr(image, "n_frames", 1) == 1
     assert image.size == (400, 300)  # the first (main) frame, not the hidden one
     assert image.getpixel((200, 150))[0] > 200  # red main picture, not the blue extra frame
+
+
+def test_animated_png_is_rejected_before_provider(config):
+    stream = BytesIO()
+    Image.new("RGB", (20, 20), "red").save(
+        stream, format="PNG", save_all=True, append_images=[Image.new("RGB", (20, 20), "blue")],
+    )
+    with pytest.raises(ValueError, match="single-frame"):
+        ai.analyse_photo(stream.getvalue())
 
 
 def test_small_image_still_works_and_is_not_enlarged(wire):

@@ -1,10 +1,12 @@
 from contextlib import closing
+from importlib import import_module
 from io import BytesIO
 import json
 from pathlib import Path
 import re
 import sqlite3
 import time
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -277,7 +279,7 @@ def test_demo_retake_requires_fresh_selection_and_resets_manual_category(client)
     assert b"Selected manually" not in page.data
 
 
-def seed_recognition(client, category, *, source="gemini", contaminants=()):
+def seed_recognition(client, category, *, source="gemini", contaminants=(), weight=8.5):
     recognition = {
         "waste_type": category, "source": source, "ai_ok": source == "gemini",
         "tip": "Inspect the waste.", "contaminants": list(contaminants),
@@ -285,7 +287,7 @@ def seed_recognition(client, category, *, source="gemini", contaminants=()):
     }
     with client:
         client.get("/snap")
-        assert save_snap_draft(SnapDraft(8.5, recognition))
+        assert save_snap_draft(SnapDraft(weight, recognition))
 
 
 def confirm_category(client, category, *, food_confirmed=True):
@@ -816,3 +818,221 @@ def test_selected_booking_requires_a_current_eligible_pool(client):
     page = client.get("/pool")
     assert b"potential contamination detected" in page.data
     assert client.post("/pool", data=booking_form(page)).location == "/collection/tracking"
+
+
+def test_sample_outlet_selection_is_validated_and_session_scoped(client, monkeypatch, offline_provider):
+    assert client.get("/outlet").location == "/login"
+    guest = client.application.test_client()
+    enter_demo(guest)
+    register_session(client)
+    assert b'value="O20" selected' in guest.get("/outlet").data
+    assert b"Associated sample outlet:" not in client.get("/outlet").data
+    assert guest.post("/outlet", data={"outlet_id": "O08"}).status_code == 400
+    for target, outlet in ((guest, "O08"), (client, "O20")):
+        token = csrf(target, "/outlet")
+        assert target.post("/outlet", data={"csrf_token": token, "outlet_id": "fake"}).status_code == 400
+        assert target.post("/outlet", data={"csrf_token": token, "outlet_id": outlet}).status_code == 303
+        assert f'value="{outlet}" selected'.encode() in target.get("/outlet").data
+    assert b'value="O08" selected' in guest.get("/outlet").data
+    guest.post("/logout", data={"csrf_token": csrf(guest, "/outlet")})
+    enter_demo(guest)
+    assert b'value="O20" selected' in guest.get("/outlet").data
+
+    sign_out = SimpleNamespace(sign_out=lambda token, scope: None)
+    token = csrf(client, "/outlet")
+    with monkeypatch.context() as patch:
+        patch.setattr(import_module("app.auth"), "get_supabase",
+                      lambda: SimpleNamespace(auth=SimpleNamespace(admin=sign_out)))
+        assert client.post("/logout", data={"csrf_token": token}).location == "/login"
+    register_session(client)
+    assert b"Associated sample outlet:" not in client.get("/outlet").data
+
+
+def test_sample_outlet_upgrades_existing_temporary_session_store(client):
+    directory = Path(client.application.instance_path)
+    directory.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(directory / "auth-sessions.sqlite3")) as db, db:
+        db.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, token BLOB NOT NULL, expires INTEGER NOT NULL)")
+    enter_demo(client)
+    assert b'value="O20" selected' in client.get("/outlet").data
+    token = csrf(client, "/outlet")
+    assert client.post("/outlet", data={"csrf_token": token, "outlet_id": "O08"}).status_code == 303
+    assert b'value="O08" selected' in client.get("/outlet").data
+
+
+def test_associated_pool_defaults_to_membership_but_keeps_other_pools(client):
+    register_session(client)
+    seed_recognition(client, "coffee_grounds")
+    assert client.post("/outlet", data={"csrf_token": csrf(client, "/outlet"), "outlet_id": "O08"}).status_code == 303
+    page = client.get("/pool")
+    assert map_data(page)["total_kg"] == 93.1
+    assert b'data-associated-outlet="O08"' in page.data and b"Associated pool" in page.data
+    other = client.get("/pool?pool=1")
+    assert map_data(other)["total_kg"] == 128.1 and b"View its sample pool" in other.data
+    seed_recognition(client, "fruit_veg")
+    page = client.get("/pool")
+    assert b"has no matching pool" in page.data and b"7.1 kg" in page.data
+    assert client.post("/outlet", data={"csrf_token": csrf(client, "/outlet"), "outlet_id": "O20"}).status_code == 303
+    page = client.get("/pool")
+    assert map_data(page)["total_kg"] == 72.9 and b"viewing its sample pool" in page.data
+    assert b"Book simulated collection" not in page.data
+
+
+def select_outlet(client, outlet_id):
+    return client.post("/outlet", data={"csrf_token": csrf(client, "/outlet"), "outlet_id": outlet_id})
+
+
+def contribution_form(client):
+    page = client.get("/pool")
+    return {
+        "csrf_token": csrf(client, "/pool"),
+        "contribution": re.search(rb'name="contribution" value="([^"]+)"', page.data)[1].decode(),
+    }
+
+
+def tracking_data(page):
+    return json.loads(re.search(rb'id="tracking-data">(.*?)</script>', page.data, re.DOTALL)[1])
+
+
+@pytest.mark.parametrize("guest", [False, True])
+def test_personal_collection_books_one_validated_snapshot(client, monkeypatch, offline_provider, guest):
+    from app.wastematch.simulation import latest_complete_week
+
+    week = latest_complete_week()
+    if guest:
+        enter_demo(client)
+        assert post_snap(client, weight="10").status_code == 303
+    else:
+        register_session(client)
+        assert select_outlet(client, "O20").status_code == 303
+        seed_recognition(client, "fruit_veg", weight=10)
+    base = client.get("/pool")
+    assert map_data(base)["total_kg"] == 72.9 and b"7.1 kg" in base.data
+    assert b"Book simulated collection" not in base.data
+    form = contribution_form(client)
+    assert client.post("/pool/contribution", data={**form, "csrf_token": "invalid"}).status_code == 400
+    assert client.post("/pool/contribution", data={**form, "contribution": "invalid"}).status_code == 409
+    for _ in range(2):
+        assert client.post("/pool/contribution", data={**form, "weight_kg": 999}).location == "/pool"
+    pool_page = client.get("/pool")
+    pool = map_data(pool_page)
+    assert b"Your 10 kg made this simulated pool ready." in pool_page.data
+    assert b"2.9 kg" in pool_page.data
+    assert (pool["total_kg"], pool["min_load_kg"], pool["pickup_fee_sgd"]) == (82.9, 80, 80)
+    assert [(o["id"], o["kg"], o["cost_sgd"]) for o in pool["outlet_details"]] == [
+        ("O20", 52.8, 50.95), ("O21", 30.1, 29.05),
+    ]
+    preview = client.get("/analytics").data
+    for figure in (b"Personal simulated impact", b"42.8 kg", b"10.0 kg", b"52.8 kg",
+                   b"S$50.95", b"S$80.00", b"S$29.05", b"82.9 kg", b"S$160.00"):
+        assert figure in preview
+    assert map_data(client.get("/pool?view=dataset"))["total_kg"] == 72.9
+    booking = booking_form(pool_page)
+    assert client.post("/pool", data={**booking, "offer": "invalid"}).status_code == 400
+    assert client.post("/pool?view=dataset", data=booking).status_code == 400
+    assert client.post("/pool", data={**booking, "confirm": ""}).status_code == 400
+    for _ in range(2):
+        assert client.post("/pool", data={**booking, "total_kg": 999}).location == "/collection/tracking"
+    # Tracking and booked analytics use the accepted snapshot rather than recomputing.
+    monkeypatch.setattr("app.wastematch.snap.dataset_pool_view", lambda *args: pytest.fail("Recomputed booking"))
+    tracking = client.get("/collection/tracking")
+    assert map_data(tracking)["total_kg"] == 82.9
+    assert [(o["id"], o["kg"], o["cost_sgd"], o["arrival"]) for o in tracking_data(tracking)["stops"]] == [
+        ("O20", 52.8, 50.95, 545), ("O21", 30.1, 29.05, 550),
+    ]
+    assert b"0 of 2 simulated pickups complete" in tracking.data
+    booked = client.get("/collection/impact")
+    assert b"Booked simulated impact" in booked.data and b"S$29.05" in booked.data
+    other = client.application.test_client()
+    enter_demo(other)
+    assert other.get("/collection/tracking").location == "/pool/sample"
+    assert other.get("/collection/impact").status_code == 409
+    assert latest_complete_week() == week
+    if guest:
+        assert not offline_provider
+
+
+@pytest.mark.parametrize("change", ["photo", "quantity", "category", "outlet"])
+def test_personal_booking_and_confirmation_become_stale_after_changes(client, change):
+    enter_demo(client)
+    assert post_snap(client, weight="10").status_code == 303
+    contribution = contribution_form(client)
+    assert client.post("/pool/contribution", data=contribution).status_code == 303
+    offer = booking_form(client.get("/pool"))
+    assert client.post("/pool", data=offer).status_code == 303
+    old_key = tracking_data(client.get("/collection/tracking"))["key"]
+    if change == "photo":
+        assert post_snap(client, weight="10").status_code == 303
+    elif change == "quantity":
+        assert post_snap(client, weight="11").status_code == 303
+    elif change == "category":
+        assert confirm_category(client, "bread").status_code == 303
+        assert confirm_category(client, "fruit_veg").status_code == 303
+    else:
+        assert select_outlet(client, "O21").status_code == 303
+        assert select_outlet(client, "O20").status_code == 303
+    assert client.post("/pool/contribution", data=contribution).status_code == 409
+    assert client.post("/pool", data=offer).status_code == 400
+    assert client.get("/collection/tracking").status_code == 409
+    assert client.get("/collection/impact").status_code == 409
+    assert client.post("/pool/contribution", data=contribution_form(client)).status_code == 303
+    page = client.get("/pool")
+    assert map_data(page)["total_kg"] == (83.9 if change == "quantity" else 82.9)
+    assert client.post("/pool", data=booking_form(page)).status_code == 303
+    assert tracking_data(client.get("/collection/tracking"))["key"] != old_key
+
+
+@pytest.mark.parametrize(("category", "source", "contaminants", "manual", "weight"), [
+    ("fruit_veg", "gemini", ("foil",), None, 10),
+    ("unknown", "unavailable", (), "fruit_veg", 10),
+    ("not_food", "gemini", (), None, 10),
+    ("bread", "gemini", (), "fruit_veg", 10),
+    ("fruit_veg", "mock", (), None, 10),
+    ("fruit_veg", "gemini", (), None, 0),
+    ("fruit_veg", "gemini", (), None, 1001),
+    ("fruit_veg", "gemini", (), None, float("inf")),
+])
+def test_ineligible_drafts_cannot_add_personal_weight(client, category, source, contaminants, manual, weight):
+    register_session(client)
+    assert select_outlet(client, "O20").status_code == 303
+    seed_recognition(client, category, source=source, contaminants=contaminants, weight=weight)
+    if manual:
+        assert confirm_category(client, manual).status_code == 303
+    assert b"Apply simulated contribution" not in client.get("/pool").data
+    response = client.post("/pool/contribution", data={"csrf_token": csrf(client, "/outlet"), "contribution": "forged"})
+    assert response.status_code == 400
+    if category == "not_food":
+        assert client.get("/pool").location == "/snap/results"
+    elif category != "bread" or manual:
+        assert map_data(client.get("/pool"))["total_kg"] == 72.9
+
+
+def test_personal_contribution_is_session_specific_and_requires_current_membership(client, monkeypatch):
+    from app.wastematch import collection
+
+    enter_demo(client)
+    assert post_snap(client, weight="10").status_code == 303
+    form = contribution_form(client)
+    guest = client.application.test_client()
+    enter_demo(guest)
+    assert post_snap(guest, weight="10").status_code == 303
+    assert guest.post("/pool/contribution", data={
+        **form, "csrf_token": csrf(guest, "/pool"),
+    }).status_code == 409
+    with monkeypatch.context() as patch:
+        patch.setattr(collection, "recycler_options", lambda *args: [])
+        assert b"No sample collection scenario" in client.get("/pool").data
+        assert client.post("/pool/contribution", data=form).status_code == 400
+    assert select_outlet(client, "O01").status_code == 303
+    assert b"This outlet has no matching pool" in client.get("/pool").data
+    assert b"Apply simulated contribution" not in client.get("/pool").data
+
+
+def test_personal_contribution_below_minimum_cannot_be_booked(client):
+    enter_demo(client)
+    assert post_snap(client, weight="1").status_code == 303
+    assert client.post("/pool/contribution", data=contribution_form(client)).status_code == 303
+    page = client.get("/pool")
+    assert map_data(page)["total_kg"] == 73.9 and b"6.1 kg" in page.data
+    assert b"Book simulated collection" not in page.data
+    assert client.post("/pool", data={"csrf_token": csrf(client, "/pool"), "confirm": "yes"}).status_code == 400

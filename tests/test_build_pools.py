@@ -180,13 +180,21 @@ def test_minimum_is_checked_before_display_rounding():
 
 
 def test_dataset_rejects_duplicates_before_calling_grouping(tmp_path, monkeypatch):
-    from app.wastematch import pooling
+    from app.wastematch import collection, pooling
 
     (tmp_path / "outlets.csv").write_text("outlet_id,name,area,lat,lon\nA,Cafe,Duxton,1.28,103.84\n")
     row = "2026-12-06,A,coffee_grounds,45,True\n"
     (tmp_path / "logs.csv").write_text("date,outlet_id,waste_type,kg,clean\n" + row + row)
-    monkeypatch.setattr(pooling, "DATA_DIR", tmp_path)
-    monkeypatch.setattr(pooling, "build_pools", lambda *args: pytest.fail("Duplicates reached grouping"))
+    def source():
+        import csv
+
+        return tuple(
+            tuple(csv.DictReader((tmp_path / name).read_text().splitlines()))
+            for name in ("outlets.csv", "logs.csv")
+        ) + (tuple(RECYCLERS),)
+
+    monkeypatch.setattr(collection, "_read_data", source)
+    monkeypatch.setattr(collection, "build_pools", lambda *args: pytest.fail("Duplicates reached grouping"))
     with pytest.raises(ValueError, match="Duplicate daily contribution"):
         pooling.dataset_pools("coffee_grounds")
 

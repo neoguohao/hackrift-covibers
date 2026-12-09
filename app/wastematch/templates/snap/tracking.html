@@ -21,6 +21,9 @@
             <button class="button button-secondary" id="tracking-restart" type="button">Restart</button>
         </div>
         <noscript><p>Enable JavaScript for simulated playback. The schedule is listed below.</p></noscript>
+        {% if personal_booking %}
+        <a class="button button-secondary" href="{{ url_for('snap.booked_impact') }}">View booked impact</a>
+        {% endif %}
         <a class="button button-secondary" href="{{ url_for('snap.sample_collection') }}">Qualifying collection sample</a>
         <a class="button button-secondary" href="{{ url_for('snap.weekly_analytics') }}">View weekly impact</a>
     </div>
@@ -30,7 +33,7 @@
         <p>Illustrative arrival times in SGT for the sample logs from {{ period }}.</p>
         <ol class="pool-outlets">
             {% for stop in schedule %}
-            <li><span><strong>{{ stop.name }}</strong><br>{{ stop.area }} · {{ stop.kg }} kg</span>
+            <li><span><strong>{{ stop.name }}</strong><br>{{ stop.area }} · {{ stop.kg }} kg{% if personal_booking %} · {{ "S$%.2f" | format(stop.cost_sgd) }} pooled fee{% endif %}</span>
                 <span>{{ "%02d:%02d" | format(stop.arrival // 60, stop.arrival % 60) }}<br>
                 <span data-stop-status>Scheduled</span></span></li>
             {% endfor %}

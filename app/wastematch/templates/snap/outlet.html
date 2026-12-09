@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Sample outlet | WasteMatch{% endblock %}
+{% block extra_head %}
+    <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
+{% endblock %}
+{% block content %}
+<section class="container snap-layout snap-subpage" aria-labelledby="outlet-title">
+    <div class="snap-panel">
+        <h1 id="outlet-title">Sample outlet</h1>
+        <p>Choose a fictional outlet for this session. The association does not verify business ownership or add your waste to any pool.</p>
+        {% if error %}<p class="snap-notice snap-error" role="alert">{{ error }}</p>{% endif %}
+        {% if choices %}
+        <form class="snap-form" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="snap-field">
+                <label for="outlet-id">Fictional outlet</label>
+                <select id="outlet-id" name="outlet_id" required>
+                    <option value="">Choose an outlet</option>
+                    {% for outlet in choices %}
+                    <option value="{{ outlet.outlet_id }}"{% if selected and selected.outlet_id == outlet.outlet_id %} selected{% endif %}>{{ outlet.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <button class="button" type="submit">Save outlet</button>
+        </form>
+        {% if selected %}<p role="status">Associated sample outlet: {{ selected.name }}</p>{% endif %}
+        {% else %}
+        <p>Sample outlets are currently unavailable.</p>
+        {% endif %}
+        <a class="button button-secondary" href="{{ url_for('snap.pool') }}">View pools</a>
+    </div>
+</section>
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Simulated booking changed | WasteMatch{% endblock %}
+{% block extra_head %}
+    <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
+{% endblock %}
+{% block content %}
+<section class="container snap-layout snap-subpage" aria-labelledby="collection-changed-title">
+    <div class="snap-panel">
+        <h1 id="collection-changed-title">Review your simulated booking</h1>
+        <p>There is no active booked personal simulation for this submission. Return to Pool to review and confirm the current scenario.</p>
+        <a class="button" href="{{ url_for('snap.pool') }}">Back to Pool</a>
+    </div>
+</section>
+{% endblock %}

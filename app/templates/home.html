@@ -41,7 +41,7 @@
                 <p>Recyclers on NEA’s list need clean, single-type waste. A mixed or dirty bin gets turned away.</p>
             </article>
         </div>
-        <p class="problem-answer">WasteMatch checks each bin with AI, then pools clean waste from nearby outlets until there is enough for one shared pickup.</p>
+        <p class="problem-answer">WasteMatch demonstrates photo-assisted classification and one shared recycler trip for nearby outlets with enough clean waste.</p>
         <p class="sources">Sources:
             <a href="https://www.nea.gov.sg/our-services/waste-management/3r-programmes-and-resources/food-waste-management">NEA food waste statistics</a>,
             <a href="https://www.mse.gov.sg/latest-news/written-reply-to-parliamentary-question-on-food-waste-statistics/">MSE parliamentary reply</a>,
@@ -91,19 +91,19 @@
         <p class="impact-note">Simulated data: {{ week.outlets }} fictional outlets in Tanjong Pagar, {{ week.start.day }} {{ week.start.strftime("%b") }} to {{ week.end.day }} {{ week.end.strftime("%b %Y") }}.</p>
         <div class="impact-grid">
             <article class="impact-card">
-                <p class="impact-label">Food waste recycled</p>
+                <p class="impact-label">Potential waste diversion</p>
                 <p class="impact-figure"><span class="before">{{ "{:,.0f}".format(week.potential_kg_alone) }} kg</span> <span class="arrow" aria-hidden="true">→</span> {{ "{:,.0f}".format(week.potential_kg_pooled) }} kg</p>
                 <p class="impact-caption">each outlet alone, then pooled</p>
             </article>
             <article class="impact-card">
-                <p class="impact-label">Pickup cost per outlet</p>
+                <p class="impact-label">Simulated cost per qualifying participant</p>
                 <p class="impact-figure"><span class="before">S${{ "%.2f"|format(week.avg_separate_cost_per_participant_sgd) }}</span> <span class="arrow" aria-hidden="true">→</span> S${{ "%.2f"|format(week.avg_pooled_cost_per_participant_sgd) }}</p>
-                <p class="impact-caption">{{ "%g"|format(week.saving_pct) }}% cheaper with a shared pickup</p>
+                <p class="impact-caption">{{ "%g"|format(week.saving_pct) }}% potential cost reduction across the same {{ week.comparison_participants }} qualifying participants</p>
             </article>
             <article class="impact-card">
-                <p class="impact-label">Truck trips</p>
-                <p class="impact-figure"><span class="before">{{ week.attempted_bookings }}</span> <span class="arrow" aria-hidden="true">→</span> {{ week.pickups_pooled }}</p>
-                <p class="impact-caption">{{ week.comparison_participants }} of {{ week.outlets }} outlets can recycle when pooled</p>
+                <p class="impact-label">Simulated collection eligibility</p>
+                <p class="impact-figure">{{ week.pickups_pooled }} qualifying shared bookings</p>
+                <p class="impact-caption">{{ week.attempted_bookings }} attempted standalone bookings · {{ week.outlets_eligible_individually }} individually eligible · {{ week.comparison_participants }} qualifying pooled participants</p>
             </article>
         </div>
         <div class="impact-actions">

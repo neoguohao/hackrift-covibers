@@ -71,6 +71,8 @@ Snap, Match, Pool and Analytics verify registered or demo access server-side. Sn
 
 ## Explore pooled collection
 
+Use **Sample outlet** to associate the current session with a fictional outlet. Guests start with Teck Lim Juice Bar (O20) and can change it. Pool opens the associated outlet’s group when that outlet participates in the selected category, and lists other compatible groups. The association is temporary and does not verify ownership or add submitted waste to sample quantities.
+
 From Match, choose **Explore collection pools** for any of the six food waste categories. Pool groups clean contributions from fictional outlets in the latest seven days of the bundled logs. Choose a group to see its participating outlets, individual weights, minimum, remaining weight and illustrative fee shares. The weight submitted in Snap stays separate. Coffee grounds also offers a **View 12 kg walkthrough** link to the original three-outlet example.
 
 Pool uses pinned Leaflet assets from jsDelivr and interactive OpenStreetMap tiles. If either is unavailable, the page still shows the participating outlets, neighbourhoods, quantities, pool area and sample readiness. The recycler collects waste from each participating outlet in one shared trip. The pool's latitude and longitude mark its geographical centre for display. Pool does not request device location. The browser sends the site origin for tile requests and uses its normal HTTP cache. See the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/) before expanding beyond demo traffic.
@@ -84,6 +86,12 @@ Choose **View analytics** for the selected group. The dashboard uses Divya’s i
 The separate coffee walkthrough retains its own 10 kg minimum and S$85 simulated pickup fee. Its 12 kg corresponds to S$255 in hypothetical separate fees and S$85 pooled. Dataset coffee groups use the original 90 kg minimum.
 
 Pinned Chart.js renders the cost comparison and outlet quantities. The same figures remain readable if charts fail. All fees, potential diversion and savings are simulated.
+
+## Simulate a personal contribution
+
+Select a fictional outlet under **Sample outlet**, submit a clean photo and quantity in Snap, then open Pool from Match. Use **Apply simulated contribution** to add that weight to the existing sample pool. Guests can use the bundled produce photo with the default Teck Lim Juice Bar outlet. A manual category that differs from recognition, an outage classification, and contaminated results remain exploratory.
+
+Confirm a simulated booking once the pool meets the minimum. Tracking and **View booked impact** use the booked quantities and fee shares. Replacing the photo, changing the category or quantity, or switching outlets requires a new confirmation. Personal simulations and bookings stay outside the weekly benchmark.
 
 ## View weekly impact
 

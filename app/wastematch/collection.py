@@ -180,6 +180,14 @@ def _read_data():
     return read("outlets.csv"), read("logs.csv"), tuple(load_recyclers())
 
 
+def pool_period():
+    _, logs, _ = _read_data()
+    if not logs:
+        return None
+    last = max(date.fromisoformat(log["date"]) for log in logs)
+    return f"{last - timedelta(days=6)} to {last}"
+
+
 def outlet_options() -> list[tuple[str, str]]:
     """[(outlet_id, name)] for a dropdown, in the order of outlets.csv."""
     outlets, _, _ = _read_data()
@@ -220,6 +228,7 @@ def pool_view(waste_type, my_outlet_id=None, extra_kg=0.0, radius_km=1.0, window
     def of_type(pools):
         return [pool for pool in pools if pool["waste_type"] == waste_type]
 
+    dated_contributions(logs, known)
     base = of_type(build_pools(outlets, logs, recyclers, radius_km, window_days))
     if extra:
         added = {(my_outlet_id, waste_type): extra}
@@ -242,7 +251,7 @@ def _detail(pool, outlets, recyclers, my_outlet_id) -> PoolDetail:
         **pool,
         "outlets_detail": [
             {"id": oid, "name": by_id[oid]["name"], "lat": float(by_id[oid]["lat"]),
-             "lon": float(by_id[oid]["lon"]), "kg": pool["outlet_kg"][oid]}
+             "lon": float(by_id[oid]["lon"]), "area": by_id[oid]["area"], "kg": pool["outlet_kg"][oid]}
             for oid in pool["outlets"]
         ],
         "kg_to_go": 0.0 if pool["ready"] else round(pool["min_load_kg"] - pool["total_kg"], 1),

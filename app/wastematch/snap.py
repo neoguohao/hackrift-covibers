@@ -2,6 +2,7 @@
 
 from functools import wraps
 import csv
+from decimal import Decimal
 import hashlib
 import json
 import math
@@ -12,14 +13,16 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from ..auth import login_required, protect_auth_response, protect_forms
 from ..auth.session_store import (
-    SnapDraft, get_snap_draft, is_demo_session, save_snap_draft, select_snap_category,
+    SnapDraft, get_sample_outlet, get_snap_draft, is_demo_session, save_snap_draft,
+    save_collection_state, select_snap_category, set_sample_outlet,
 )
 from . import ai
 from .analytics import sample_summary
 from .contracts import WASTE_TYPES
 from .impact import impact_summary
 from .matching import match_recyclers
-from .pooling import dataset_pools, sample_pool
+from .collection import DEMO_OUTLET_ID, outlet_options
+from .pooling import dataset_pool_view, dataset_pools, sample_pool
 from .simulation import latest_complete_week
 
 snap = Blueprint("snap", __name__, template_folder="templates", static_folder="static",
@@ -77,7 +80,8 @@ def index(demo: bool):
     except ValueError as error:
         return _render(demo, error=str(error), weight_text=weight_text, source=source), 400
 
-    if not save_snap_draft(SnapDraft(weight, result)):
+    approved_sample = source == "sample" and hashlib.sha256(image).hexdigest() == ai.DEMO_SHA256
+    if not save_snap_draft(SnapDraft(weight, result, approved_sample=approved_sample)):
         return redirect(url_for("auth.login"), 303)
     return redirect(url_for("snap.results"), 303)
 
@@ -138,11 +142,69 @@ def pool(demo: bool):
         if request.method == "POST":
             abort(400)
         return redirect(url_for("snap.results"))
-    view = _collection_view(context["effective_category"])
-    offer = _booking_offer(view["scenario"], view.get("period"))
+    view = _collection_view(draft, context, demo)
+    personal = view.get("personal")
+    offer = None
+    if personal or not view.get("adjusted"):
+        offer = _booking_offer(view["scenario"], view.get("period"), personal and draft.contribution)
     if request.method == "POST":
-        return _confirm_booking(view, offer)
+        return _confirm_booking(view, offer, draft)
     return render_template("snap/pool.html", draft=draft, offer=offer, **view, **context)
+
+
+@snap.post("/pool/contribution")
+@_draft_access
+def confirm_contribution(demo: bool):
+    protect_forms()
+    draft = get_snap_draft()
+    if draft is None:
+        abort(400, "Analyse an eligible food waste photo first.")
+    context = _draft_context(draft)
+    _, associated = _sample_outlets(demo)
+    key = _contribution_key(draft, context, associated)
+    if not key:
+        abort(400, "Choose an outlet and analyse a clean photo for this food waste category.")
+    if request.form.get("contribution") != key:
+        abort(409, "This simulation changed. Return to Pool and confirm it again.")
+    _, groups, before = _dataset_view(context["effective_category"], associated["outlet_id"])
+    if not groups or before is None:
+        abort(400, "This sample outlet has no matching pool for the selected category.")
+    if not save_collection_state(draft.revision, key):
+        abort(409, "This submission changed. Return to Pool and confirm it again.")
+    return redirect(url_for("snap.pool"), 303)
+
+
+def _sample_outlets(demo):
+    try:
+        rows = outlet_options()
+        choices = {key: {"outlet_id": key, "name": name} for key, name in rows}
+        if len(rows) != len(choices) or any(not key or not key.strip() for key in choices):
+            raise ValueError("Invalid sample outlet IDs")
+    except (OSError, ValueError, KeyError, csv.Error):
+        current_app.logger.warning("Sample outlets could not be loaded")
+        return {}, None
+    selected = choices.get(get_sample_outlet())
+    if selected is None and demo:
+        selected = choices.get(DEMO_OUTLET_ID)
+    return choices, selected
+
+
+@snap.route("/outlet", methods=["GET", "POST"])
+@_draft_access
+def outlet(demo: bool):
+    if request.method == "POST":
+        protect_forms()
+    choices, selected = _sample_outlets(demo)
+    error = None
+    if request.method == "POST":
+        outlet_id = request.form.get("outlet_id")
+        if outlet_id not in choices:
+            error = "Choose an outlet from the sample list."
+        elif set_sample_outlet(outlet_id):
+            return redirect(url_for("snap.outlet"), 303)
+        else:
+            return redirect(url_for("auth.login"), 303)
+    return render_template("snap/outlet.html", choices=choices.values(), selected=selected, error=error), 400 if error else 200
 
 
 @snap.route("/pool/sample", methods=["GET", "POST"])
@@ -167,18 +229,31 @@ def sample_collection(demo: bool):
     return render_template("snap/pool.html", independent=True, **view)
 
 
-def _booking_offer(scenario, period):
+def _booking_offer(scenario, period, contribution=None):
     # Only dataset pools have validated, category-specific fee terms and a period.
     if not (period and scenario and scenario["ready"]
             and scenario["total_kg"] >= scenario["min_load_kg"]):
         return None
-    return hashlib.sha256(json.dumps([period, scenario], sort_keys=True).encode()).hexdigest()
+    payload = [period, {key: value for key, value in scenario.items() if key != "is_mine"}]
+    if contribution:
+        payload.append(contribution)
+    return _scenario_digest(payload)
 
 
-def _confirm_booking(view, offer):
+def _confirm_booking(view, offer, draft=None):
     if not offer or request.form.get("offer") != offer or request.form.get("confirm") != "yes":
         abort(400, "Review an eligible sample pool and confirm the simulated booking.")
-    booking = {"category": view["scenario"]["waste_type"], "pool": view["selection"]["pool"], "offer": offer}
+    scenario = view["scenario"]
+    if view.get("personal"):
+        snapshot = {
+            "offer": offer, "scenario": scenario, "period": view["period"],
+            "personal": view["personal"], "summary": impact_summary([scenario]),
+        }
+        if not save_collection_state(draft.revision, draft.contribution, booking=snapshot):
+            abort(409, "This submission changed. Return to Pool and confirm it again.")
+        booking = {"personal": True, "offer": offer}
+    else:
+        booking = {"category": scenario["waste_type"], "pool": view["selection"]["pool"], "offer": offer}
     # A refresh or replay for the same pool identifies the same simulation.
     if session.get("collection_booking") != booking:
         session["collection_booking"] = booking
@@ -191,18 +266,47 @@ def tracking(demo: bool):
     booking = session.get("collection_booking")
     if not booking:
         return redirect(url_for("snap.sample_collection"))
-    period, groups = _dataset_collection(booking["category"])
-    index = booking["pool"] - 1
-    if not groups or index >= len(groups) or _booking_offer(groups[index], period) != booking["offer"]:
-        abort(409, "This sample pool changed. Review the current collection scenario.")
-    scenario = groups[index]
+    personal = booking.get("personal")
+    if personal:
+        snapshot = _booked_personal(booking)
+        if not snapshot:
+            return _stale_booking()
+        scenario, period = snapshot["scenario"], snapshot["period"]
+    else:
+        period, groups = _dataset_collection(booking["category"])
+        index = booking["pool"] - 1
+        if not groups or index >= len(groups) or _booking_offer(groups[index], period) != booking["offer"]:
+            abort(409, "This sample pool changed. Review the current collection scenario.")
+        scenario = groups[index]
     stops = sorted(scenario["outlet_details"], key=lambda outlet: outlet["id"])
     # One illustrative clock, advancing five simulated minutes per four seconds of playback.
     schedule = [{**outlet, "arrival": 9 * 60 + stop * 5, "elapsed": stop * 4000}
                 for stop, outlet in enumerate(stops, start=1)]
     playback_key = hashlib.sha256(f"{session['sid']}:{booking['offer']}".encode()).hexdigest()
-    return render_template("snap/tracking.html", scenario=scenario, schedule=schedule,
+    return render_template("snap/tracking.html", scenario=scenario, schedule=schedule, personal_booking=personal,
                            period=period, playback_key=playback_key, category_names=CATEGORY_NAMES)
+
+
+@snap.get("/collection/impact")
+@_draft_access
+def booked_impact(demo: bool):
+    snapshot = _booked_personal(session.get("collection_booking", {}))
+    if not snapshot:
+        return _stale_booking()
+    return render_template("snap/analytics.html", booked=True, category_names=CATEGORY_NAMES,
+                           **{key: snapshot[key] for key in ("scenario", "period", "personal", "summary")})
+
+
+def _booked_personal(booking):
+    if not booking.get("personal"):
+        return None
+    draft = get_snap_draft()
+    snapshot = draft.personal_booking if draft else None
+    return snapshot if snapshot and snapshot["offer"] == booking["offer"] else None
+
+
+def _stale_booking():
+    return render_template("snap/collection_changed.html"), 409
 
 
 @snap.get("/analytics")
@@ -214,7 +318,7 @@ def analytics(demo: bool):
     context = _draft_context(draft)
     if context["non_food"]:
         return redirect(url_for("snap.results"))
-    view = _collection_view(context["effective_category"])
+    view = _collection_view(draft, context, demo)
     scenario = view["scenario"]
     summary = None
     if scenario and scenario["ready"]:
@@ -235,26 +339,74 @@ def weekly_analytics(demo: bool):
     return render_template("snap/weekly_analytics.html", week=week)
 
 
-def _collection_view(category):
-    if request.args.get("view") == "walkthrough":
+def _scenario_digest(payload):
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
+def _contribution_key(draft, context, associated):
+    category = context["effective_category"]
+    weight = draft.weight_kg
+    if not (associated and draft.revision and category in FOOD_CATEGORIES
+            and category == context["recognised_category"]
+            and type(weight) in (int, float) and math.isfinite(weight) and 0 < weight <= MAX_WEIGHT_KG
+            and draft.recognition.get("clean_enough") is True and not draft.recognition.get("contaminants")
+            and (context["source"] == "gemini" or (context["source"] == "mock" and draft.approved_sample))):
+        return None
+    return _scenario_digest([session["sid"], draft.revision, associated["outlet_id"], category, weight])
+
+
+def _collection_view(draft, context, demo):
+    category = context["effective_category"]
+    mode = request.args.get("view")
+    if mode == "walkthrough":
         return {"scenario": sample_pool(category), "walkthrough": True,
                 "selection": {"view": "walkthrough"}}
-    period, groups = _dataset_collection(category)
+    _, associated = _sample_outlets(demo)
+    outlet_id = associated["outlet_id"] if associated else None
+    contribution = _contribution_key(draft, context, associated)
+    adjusted = bool(mode != "dataset" and contribution and contribution == draft.contribution)
+    period, groups, before = _dataset_view(category, outlet_id, draft.weight_kg if adjusted else 0)
+    if adjusted and before is None:
+        # An additional contribution augments only an existing fictional membership.
+        adjusted = False
+        period, groups, before = _dataset_view(category, outlet_id)
     if groups is None:
         return {"scenario": None, "data_error": True, "selection": {}}
+    associated_pool = next((i for i, group in enumerate(groups, start=1) if group.get("is_mine")), None)
     try:
-        index = int(request.args.get("pool", 1)) - 1
+        index = int(request.args.get("pool", associated_pool or 1)) - 1
     except ValueError:
         abort(404)
     if index < 0 or index >= max(1, len(groups)):
         abort(404)
-    return {"scenario": groups[index] if groups else None, "walkthrough": False,
-            "groups": groups, "period": period, "selection": {"pool": index + 1}}
+    scenario = groups[index] if groups else None
+    selection = {"pool": index + 1}
+    if mode == "dataset":
+        selection["view"] = "dataset"
+    personal = None
+    if adjusted and scenario and scenario.get("is_mine"):
+        outlet = next(row for row in scenario["outlet_details"] if row["id"] == outlet_id)
+        personal = {
+            "outlet": outlet, "extra_kg": draft.weight_kg, "before": before,
+            "existing_kg": float(Decimal(str(outlet["kg"])) - Decimal(str(draft.weight_kg))),
+        }
+    return {"scenario": scenario, "walkthrough": False, "groups": groups, "period": period,
+            "selection": selection, "associated_pool": associated_pool, "associated": associated,
+            "contribution_offer": contribution if before is not None and not adjusted and mode != "dataset" else None,
+            "adjusted": adjusted, "personal": personal}
 
 
-def _dataset_collection(category):
+def _dataset_view(category, outlet_id, extra=0):
     try:
-        return dataset_pools(category)
+        return dataset_pool_view(category, outlet_id, extra)
+    except (OSError, ValueError, KeyError, csv.Error):
+        current_app.logger.warning("Personal collection data could not be validated")
+        return None, None, None
+
+
+def _dataset_collection(category, outlet_id=None):
+    try:
+        return dataset_pools(category, outlet_id)
     except (OSError, ValueError, KeyError, csv.Error):
         current_app.logger.warning("Simulated collection data could not be validated")
         return None, None

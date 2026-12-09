@@ -28,6 +28,9 @@ class SnapDraft:
     manual_category: str | None = None
     food_confirmed: bool = False
     revision: str | None = None
+    approved_sample: bool = False
+    contribution: str | None = None
+    personal_booking: dict | None = None
 
 
 def _cipher() -> Fernet:
@@ -44,7 +47,7 @@ def _database():
         db.execute("PRAGMA foreign_keys = ON")
         db.execute(
             "CREATE TABLE IF NOT EXISTS sessions "
-            "(id TEXT PRIMARY KEY, token BLOB NOT NULL, expires INTEGER NOT NULL)"
+            "(id TEXT PRIMARY KEY, token BLOB NOT NULL, expires INTEGER NOT NULL, sample_outlet_id TEXT)"
         )
         yield db
 
@@ -70,7 +73,8 @@ def save_snap_draft(draft: SnapDraft) -> bool:
             "SELECT id, ?, ? FROM sessions WHERE id = ? AND expires > ? "
             "ON CONFLICT(session_id) DO UPDATE SET weight_kg = excluded.weight_kg, "
             "recognition = excluded.recognition",
-            (draft.weight_kg, json.dumps({**draft.recognition, "revision": secrets.token_urlsafe(16)}),
+            (draft.weight_kg, json.dumps({**draft.recognition, "revision": secrets.token_urlsafe(16),
+                                          "approved_sample": draft.approved_sample}),
              _digest(session["sid"]), int(time.time())),
         )
         return cursor.rowcount == 1
@@ -92,7 +96,11 @@ def get_snap_draft() -> SnapDraft | None:
     manual_category = recognition.pop("manual_category", None)
     food_confirmed = recognition.pop("food_confirmed", False) is True
     revision = recognition.pop("revision", None)
-    return SnapDraft(row[0], recognition, manual_category, food_confirmed, revision)
+    approved_sample = recognition.pop("approved_sample", False) is True
+    contribution = recognition.pop("contribution", None)
+    personal_booking = recognition.pop("personal_booking", None)
+    return SnapDraft(row[0], recognition, manual_category, food_confirmed, revision,
+                     approved_sample, contribution, personal_booking)
 
 
 def select_snap_category(category: str, revision: str | None, *, food_confirmed: bool) -> bool:
@@ -102,11 +110,40 @@ def select_snap_category(category: str, revision: str | None, *, food_confirmed:
     with _snap_database() as db:
         cursor = db.execute(
             "UPDATE snap_drafts SET recognition = "
-            "json_set(recognition, '$.manual_category', ?, '$.food_confirmed', json(?)) "
+            "CASE WHEN json_extract(recognition, '$.manual_category') IS ? "
+            "AND coalesce(json_extract(recognition, '$.food_confirmed'), 0) = ? THEN recognition "
+            "ELSE json_set(json_remove(recognition, '$.contribution', '$.personal_booking'), "
+            "'$.manual_category', ?, '$.food_confirmed', json(?), '$.revision', ?) END "
             "WHERE json_extract(recognition, '$.revision') IS ? "
             "AND session_id IN (SELECT id FROM sessions WHERE id = ? AND expires > ?)",
-            (category, json.dumps(food_confirmed), revision, _digest(session["sid"]), int(time.time())),
+            (category, food_confirmed, category, json.dumps(food_confirmed), secrets.token_urlsafe(16),
+             revision, _digest(session["sid"]), int(time.time())),
         )
+        return cursor.rowcount == 1
+
+
+def save_collection_state(revision: str, contribution: str, *, booking: dict | None = None) -> bool:
+    """Update only the still-current Snap draft, with booking gated on confirmation."""
+    if not revision or "sid" not in session:
+        return False
+    with _snap_database() as db:
+        session_id = _digest(session["sid"])
+        now = int(time.time())
+        if booking is None:
+            cursor = db.execute(
+                "UPDATE snap_drafts SET recognition = json_set(recognition, '$.contribution', ?) "
+                "WHERE json_extract(recognition, '$.revision') = ? "
+                "AND session_id IN (SELECT id FROM sessions WHERE id = ? AND expires > ?)",
+                (contribution, revision, session_id, now),
+            )
+        else:
+            cursor = db.execute(
+                "UPDATE snap_drafts SET recognition = json_set(recognition, '$.personal_booking', json(?)) "
+                "WHERE json_extract(recognition, '$.revision') = ? "
+                "AND json_extract(recognition, '$.contribution') = ? "
+                "AND session_id IN (SELECT id FROM sessions WHERE id = ? AND expires > ?)",
+                (json.dumps(booking), revision, contribution, session_id, now),
+            )
         return cursor.rowcount == 1
 
 
@@ -128,7 +165,7 @@ def _start_session(token: bytes, expires_at: int) -> None:
     with _database() as db:
         db.execute("DELETE FROM sessions WHERE expires <= ? OR id = ?",
                    (now, _digest(session.get("sid", ""))))
-        db.execute("INSERT INTO sessions VALUES (?, ?, ?)", (
+        db.execute("INSERT INTO sessions (id, token, expires) VALUES (?, ?, ?)", (
             _digest(handle), token, min(expires_at, now + _SESSION_SECONDS),
         ))
     session.clear()
@@ -162,6 +199,40 @@ def session_kind() -> str:
     if token == _DEMO_TOKEN:
         return "demo"
     return "registered" if _registered_token(token) else "anonymous"
+
+
+def _has_outlet_column(db) -> bool:
+    return any(row[1] == "sample_outlet_id" for row in db.execute("PRAGMA table_info(sessions)"))
+
+
+def get_sample_outlet() -> str | None:
+    with _database() as db:
+        if not _has_outlet_column(db):
+            return None
+        row = db.execute("SELECT sample_outlet_id FROM sessions WHERE id = ? AND expires > ?",
+                         (_digest(session.get("sid", "")), int(time.time()))).fetchone()
+    return row[0] if row else None
+
+
+def set_sample_outlet(outlet_id: str) -> bool:
+    with _snap_database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not _has_outlet_column(db):
+            # Upgrade existing temporary session stores only when an association is saved.
+            db.execute("ALTER TABLE sessions ADD COLUMN sample_outlet_id TEXT")
+        session_id = _digest(session.get("sid", ""))
+        row = db.execute("SELECT sample_outlet_id FROM sessions WHERE id = ? AND expires > ?",
+                         (session_id, int(time.time()))).fetchone()
+        if not row:
+            return False
+        if row[0] != outlet_id:
+            db.execute("UPDATE sessions SET sample_outlet_id = ? WHERE id = ?", (outlet_id, session_id))
+            db.execute(
+                "UPDATE snap_drafts SET recognition = "
+                "json_set(json_remove(recognition, '$.contribution', '$.personal_booking'), '$.revision', ?) "
+                "WHERE session_id = ?", (secrets.token_urlsafe(16), session_id),
+            )
+        return True
 
 
 def _registered_token(token: bytes | None) -> str | None:
