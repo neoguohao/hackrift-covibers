@@ -52,7 +52,9 @@
         </ul>
         <p>Collection suitability requires a separate check of the waste and the recycler’s requirements.</p>
         {% endif %}
-        <p class="snap-help snap-result-action">Shared collection in Pool is still in development.</p>
+        {% if effective_category %}
+        <a class="button snap-result-action" href="{{ url_for('snap.pool') }}">Explore collection pools</a>
+        {% endif %}
         {% if demo %}
         <p class="snap-help snap-result-action">Your demo selections are temporary and expire with this session.</p>
         {% endif %}

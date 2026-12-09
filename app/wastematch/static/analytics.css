@@ -1,0 +1,33 @@
+.analytics-intro {
+    grid-column: 1 / -1;
+}
+
+.analytics-totals {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: 0.75rem;
+}
+
+.analytics-totals div {
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: 0.65rem;
+    background: var(--canvas);
+}
+
+.analytics-totals dd {
+    margin: 0;
+    color: var(--forest);
+    font-size: 1.5rem;
+    font-weight: 650;
+}
+
+.analytics-chart {
+    position: relative;
+    height: 13rem;
+    margin-top: 1rem;
+}
+
+.snap-result-details dt {
+    overflow-wrap: anywhere;
+}

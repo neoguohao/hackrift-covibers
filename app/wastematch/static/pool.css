@@ -1,0 +1,45 @@
+.pool-intro {
+    grid-column: 1 / -1;
+}
+
+.pool-map {
+    height: clamp(18rem, 40vw, 27rem);
+    margin-top: 1rem;
+    border: 1px solid var(--line);
+    border-radius: 0.65rem;
+    background: var(--canvas);
+}
+
+.pool-map-status {
+    margin-top: 0.75rem;
+}
+
+.pool-marker {
+    box-sizing: border-box;
+    border: 3px solid #fffdf6;
+    box-shadow: 0 0 0 1px var(--forest);
+}
+
+.pool-marker-outlet {
+    border-radius: 50%;
+    background: var(--forest);
+}
+
+.pool-marker-collection {
+    border-radius: 0.2rem;
+    background: #875122;
+}
+
+.pool-outlets {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.pool-outlets li {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-block: 0.55rem;
+    border-top: 1px solid var(--line);
+}

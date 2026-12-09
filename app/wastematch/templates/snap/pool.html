@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% from "snap/_recognition.html" import source_label, assessment %}
+{% block title %}Pool | WasteMatch{% endblock %}
+{% block extra_head %}
+    <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
+    {% if scenario %}
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
+          integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+    <link rel="stylesheet" href="{{ url_for('snap.static', filename='pool.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
+            integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous" defer></script>
+    <script src="{{ url_for('snap.static', filename='pool.js') }}" defer></script>
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+{% if scenario %}
+<section class="container snap-layout snap-subpage pool-layout" aria-labelledby="pool-title">
+    <div class="snap-panel pool-intro">
+        <h1 id="pool-title">Pool</h1>
+        <p class="snap-notice"><strong>Simulated collection scenario.</strong> Locations and quantities are illustrative. No pickup has been arranged.</p>
+        <p>Your {{ draft.weight_kg }} kg of {{ category_names[effective_category] | lower }} is separate from the sample total.
+            Original assessment: {{ assessment(draft.recognition, source) | trim | lower }}.
+            No collection eligibility has been confirmed for your waste.</p>
+        {% if category_changed %}
+        <p class="snap-help">The original assessment may not apply to the category you confirmed.</p>
+        {% endif %}
+        <a class="button button-secondary" href="{{ url_for('snap.match') }}">Back to Match</a>
+    </div>
+    <div class="snap-panel" aria-labelledby="map-title">
+        <h2 id="map-title">Singapore collection map</h2>
+        <div class="pool-map" id="pool-map" role="region" aria-label="Map of sample outlets and collection point" hidden></div>
+        <p class="snap-help pool-map-status" id="pool-map-status" role="status">The interactive map is unavailable. Use the collection summary for locations.</p>
+        <p class="snap-help pool-map-status"><a href="https://www.openstreetmap.org/fixthemap">Report a map issue</a></p>
+        <script type="application/json" id="pool-map-data">{{ scenario | tojson }}</script>
+    </div>
+    <div class="snap-panel" aria-labelledby="summary-title">
+        <h2 id="summary-title">Collection summary</h2>
+        <dl class="snap-result-details">
+            <dt>Sample recycler and collection point</dt>
+            <dd>{{ scenario.recycler }} · {{ scenario.location }}</dd>
+            <dt>Waste category</dt>
+            <dd>{{ category_names[scenario.waste_type] }}</dd>
+            <dt>Combined sample quantity</dt>
+            <dd>{{ scenario.total_kg | round(2) }} kg</dd>
+            <dt>Illustrative collection minimum</dt>
+            <dd>{{ scenario.min_load_kg | round(2) }} kg</dd>
+            <dt>Sample readiness</dt>
+            <dd>{{ "Sample minimum met" if scenario.ready else "Sample below minimum" }}</dd>
+        </dl>
+        <h3>Sample F&amp;B businesses</h3>
+        <ul class="pool-outlets">
+            {% for outlet in scenario.outlet_details %}
+            <li><span><strong>{{ outlet.name }}</strong><br>{{ outlet.area }}</span><span>{{ outlet.kg }} kg</span></li>
+            {% endfor %}
+        </ul>
+        <a class="button snap-result-action" href="{{ url_for('snap.analytics') }}">View analytics</a>
+    </div>
+</section>
+{% else %}
+<section class="container snap-layout snap-subpage" aria-labelledby="pool-title">
+    <div class="snap-panel">
+        <h1 id="pool-title">Pool</h1>
+        {% if not draft %}
+        <p>There’s no waste result in this session. Analyse a photo in Snap to continue.</p>
+        <a class="button" href="{{ url_for('snap.index') }}">Go to Snap</a>
+        {% elif not effective_category %}
+        <p>Confirm a waste category to see whether a sample collection scenario is available.</p>
+        <a class="button" href="{{ url_for('snap.results') }}">Confirm waste category</a>
+        {% else %}
+        <p>No sample collection scenario is available for {{ category_names[effective_category] | lower }}. The current demonstration covers coffee grounds.</p>
+        <a class="button button-secondary" href="{{ url_for('snap.match') }}">Back to Match</a>
+        {% endif %}
+    </div>
+</section>
+{% endif %}
+{% endblock %}

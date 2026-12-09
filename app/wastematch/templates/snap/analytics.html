@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Analytics | WasteMatch{% endblock %}
+{% block extra_head %}
+    <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
+    {% if summary %}
+    <link rel="stylesheet" href="{{ url_for('snap.static', filename='analytics.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js"
+            integrity="sha384-Emf5ZVIUiarAdhkgtqK+5/Z5qIvM6QoVrS+qAVtfyZVuD5lIHrac0me485+Antp0"
+            crossorigin="anonymous" defer></script>
+    <script src="{{ url_for('snap.static', filename='analytics.js') }}" defer></script>
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+<section class="container snap-layout snap-subpage" aria-labelledby="analytics-title">
+    <div class="snap-panel analytics-intro">
+        <h1 id="analytics-title">Analytics</h1>
+        {% if summary %}
+        <p class="snap-notice"><strong>Simulated data.</strong> These figures describe the {{ category_names[scenario.waste_type] | lower }} sample in Pool. No waste was collected or recycled in this scenario.</p>
+        <p>Your session’s waste weight is separate from these figures.</p>
+        <dl class="analytics-totals">
+            <div><dt>Potential waste diverted</dt><dd>{{ summary.kg_diverted }} kg</dd></div>
+            <div><dt>Participating outlets</dt><dd>{{ scenario.outlets | length }}</dd></div>
+            <div><dt>Combined waste</dt><dd>{{ scenario.total_kg }} kg</dd></div>
+        </dl>
+        {% elif not draft %}
+        <p>There’s no waste result in this session. Analyse a photo in Snap to continue.</p>
+        {% elif not effective_category %}
+        <p>Confirm a waste category on the results page to check for a sample.</p>
+        {% elif not scenario %}
+        <p>No sample analytics are available for {{ category_names[effective_category] | lower }}. The current demonstration covers coffee grounds.</p>
+        {% else %}
+        <p>Sample analytics are unavailable for this collection scenario.</p>
+        {% endif %}
+        {% if not draft %}
+        <a class="button" href="{{ url_for('snap.index') }}">Go to Snap</a>
+        {% elif not effective_category %}
+        <a class="button" href="{{ url_for('snap.results') }}">Confirm waste category</a>
+        {% else %}
+        <a class="button button-secondary" href="{{ url_for('snap.pool') }}">Back to Pool</a>
+        {% endif %}
+    </div>
+    {% if summary %}
+    <div class="snap-panel" aria-labelledby="cost-title">
+        <h2 id="cost-title">Collection costs</h2>
+        <div class="analytics-chart" hidden><canvas id="cost-chart" role="img" aria-label="Bar chart comparing simulated separate and pooled pickup costs. Values are listed below."></canvas></div>
+        <dl class="snap-result-details">
+            <dt>Separate pickups</dt><dd>{{ "S$%.2f" | format(summary.cost_alone) }}</dd>
+            <dt>One pooled pickup</dt><dd>{{ "S$%.2f" | format(summary.cost_pooled) }}</dd>
+            <dt>Potential savings in this scenario</dt><dd>{{ "S$%.2f" | format(summary.saving_sgd) }}</dd>
+        </dl>
+        <p class="snap-help">This comparison assumes an illustrative {{ "S$%.2f" | format(summary.cost_pooled) }} fee per pickup. Each outlet pays one fee when booking separately, or the group shares one fee. It assumes those separate pickups are bookable. These prices are illustrative.</p>
+    </div>
+    <div class="snap-panel" aria-labelledby="outlets-title">
+        <h2 id="outlets-title">Waste by outlet</h2>
+        <div class="analytics-chart" hidden><canvas id="outlets-chart" role="img" aria-label="Bar chart of simulated waste contributed by each outlet. Values are listed below."></canvas></div>
+        <dl class="snap-result-details">
+            {% for outlet in scenario.outlet_details %}
+            <dt>{{ outlet.name }}</dt><dd>{{ outlet.kg }} kg</dd>
+            {% endfor %}
+        </dl>
+    </div>
+    <p class="snap-help analytics-intro" id="chart-status" role="status">Charts are unavailable. The figures are listed above.</p>
+    <script type="application/json" id="analytics-data">{{ {
+        "costs": [summary.cost_alone, summary.cost_pooled],
+        "outlets": scenario.outlet_details | map(attribute="name") | list,
+        "quantities": scenario.outlet_details | map(attribute="kg") | list
+    } | tojson }}</script>
+    {% endif %}
+</section>
+{% endblock %}

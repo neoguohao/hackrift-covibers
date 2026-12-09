@@ -1,5 +1,6 @@
 from contextlib import closing
 from io import BytesIO
+import json
 from pathlib import Path
 import re
 import sqlite3
@@ -13,6 +14,7 @@ from PIL import Image
 from app import supabase_client
 from app.auth.session_store import SnapDraft, get_snap_draft, save_snap_draft, start_session
 from app.wastematch import ai
+from app.wastematch.pooling import sample_pool
 
 
 SAMPLE = Path(__file__).resolve().parents[1] / "app/static/images/kitchen-produce.jpg"
@@ -308,9 +310,9 @@ def test_recognised_coffee_grounds_has_labelled_sample_match(client):
     assert b'href="/match">Find matching recyclers' in results
     assert b"Category for matching: <strong>Coffee grounds</strong>" in results
     page = client.get("/match")
-    for text in (b"8.5 kg", b"Coffee grounds", b"A1 Environment", b"turns them into new products",
+    for text in (b"8.5 kg", b"Coffee grounds", b"A1 Environment", b"Listed by NEA as accepting coffee grounds.",
                  b"Gemini recognition", b"Demo data only", b"Collection suitability requires",
-                 b"Pool is still in development"):
+                 b'href="/pool">Explore collection pools'):
         assert text in page.data
     assert page.headers["Cache-Control"] == "no-store"
     assert client.post("/match").status_code == 405
@@ -363,3 +365,154 @@ def test_sample_provider_is_skipped_for_unsupported_categories_and_can_return_em
     assert confirm_category(client, "coffee_grounds").location == "/snap/results"
     assert b"No sample match" in client.get("/match").data
     assert calls == ["coffee_grounds"]
+
+
+def test_pool_access_missing_and_expired_drafts(client):
+    assert client.get("/pool").location == "/login"
+    register_session(client)
+    assert b"no waste result in this session" in client.get("/pool").data
+    seed_recognition(client, "coffee_grounds")
+    db_path = Path(client.application.instance_path) / "auth-sessions.sqlite3"
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("UPDATE sessions SET expires = 0")
+    assert client.get("/pool").location == "/login"
+
+
+def map_data(page):
+    payload = re.search(rb'id="pool-map-data">(.*?)</script>', page.data, re.DOTALL)[1]
+    return json.loads(payload)
+
+
+def test_registered_pool_scenario_totals_and_navigation(client):
+    register_session(client)
+    seed_recognition(client, "coffee_grounds")
+    assert b'href="/pool">Explore collection pools' in client.get("/match").data
+    page = client.get("/pool")
+    assert page.status_code == 200
+    assert page.headers["Cache-Control"] == "no-store"
+    assert page.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
+    assert client.get("/match").headers["Referrer-Policy"] == "no-referrer"
+    assert client.post("/pool").status_code == 405
+    data = map_data(page)
+    assert data["waste_type"] == "coffee_grounds"
+    assert data["recycler"] == ai.match_recyclers("coffee_grounds")[0]["company"]
+    assert data["outlets"] == [row["name"] for row in data["outlet_details"]]
+    assert data["total_kg"] == sum(row["kg"] for row in data["outlet_details"]) == 12
+    assert data["min_load_kg"] == 10 and data["ready"]
+    assert len({(row["lat"], row["lon"]) for row in data["outlet_details"]}) == 3
+    for point in [data, *data["outlet_details"]]:
+        assert 1.25 < point["lat"] < 1.5 and 103.6 < point["lon"] < 104.0
+    for text in (b"Simulated collection scenario", b"No pickup has been arranged",
+                 b"Sample minimum met", b"Collection summary", b"12.0 kg", b"8.5 kg",
+                 b'href="/analytics">View analytics'):
+        assert text in page.data
+    assert b"8.5" not in json.dumps(data).encode()
+
+
+def test_demo_pool_uses_effective_category_and_isolates_session(client, offline_provider):
+    other = client.application.test_client()
+    enter_demo(client)
+    enter_demo(other)
+    assert post_snap(client).status_code == 303
+    empty = client.get("/pool?waste_type=coffee_grounds")
+    assert b"No sample collection scenario is available for fruit and vegetables" in empty.data
+    assert b"leaflet" not in empty.data
+    assert confirm_category(client, "coffee_grounds").status_code == 303
+    page = client.get("/pool")
+    assert b"Simulated collection scenario" in page.data
+    assert map_data(page)["waste_type"] == "coffee_grounds"
+    assert b"no waste result in this session" in other.get("/pool").data
+    assert not offline_provider
+
+
+@pytest.mark.parametrize(("category", "source", "contaminants", "assessment"), [
+    ("bread", "gemini", ("foil",), b"potential contamination detected"),
+    ("unknown", "unavailable", (), b"undetermined"),
+])
+def test_pool_readiness_applies_only_to_fixture(client, category, source, contaminants, assessment):
+    register_session(client)
+    seed_recognition(client, category, source=source, contaminants=contaminants)
+    if category == "unknown":
+        assert b"Confirm a waste category" in client.get("/pool").data
+    assert confirm_category(client, "coffee_grounds").status_code == 303
+    page = client.get("/pool")
+    for text in (assessment, b"Sample minimum met", b"No collection eligibility has been confirmed",
+                 b"original assessment may not apply"):
+        assert text in page.data
+
+
+def test_pool_escapes_rendered_data_and_json(client, monkeypatch):
+    from app.wastematch import snap as routes
+
+    register_session(client)
+    seed_recognition(client, "coffee_grounds")
+    unsafe = "</script><img src=x onerror=alert(1)>"
+    scenario = sample_pool("coffee_grounds")
+    scenario["location"] = unsafe
+    monkeypatch.setattr(routes, "sample_pool", lambda _: scenario)
+    page = client.get("/pool")
+    assert map_data(page)["location"] == unsafe
+    assert unsafe.encode() not in page.data
+    assert b"&lt;/script&gt;" in page.data
+    assert rb"\u003c/script\u003e" in page.data
+
+
+def test_analytics_requires_active_session_and_draft(client):
+    assert client.get("/analytics").location == "/login"
+    register_session(client)
+    assert b"no waste result in this session" in client.get("/analytics").data
+    seed_recognition(client, "coffee_grounds")
+    db_path = Path(client.application.instance_path) / "auth-sessions.sqlite3"
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("UPDATE sessions SET expires = 0")
+    assert client.get("/analytics").location == "/login"
+
+
+def test_analytics_matches_pool_and_uses_documented_costs(client):
+    register_session(client)
+    seed_recognition(client, "coffee_grounds")
+    pool = client.get("/pool")
+    assert b'href="/analytics">View analytics' in pool.data
+    page = client.get("/analytics")
+    expected = map_data(pool)
+    payload = re.search(rb'id="analytics-data">(.*?)</script>', page.data, re.DOTALL)[1]
+    assert json.loads(payload) == {
+        "outlets": expected["outlets"], "quantities": [row["kg"] for row in expected["outlet_details"]],
+        "costs": [255, 85],
+    }
+    for value in (b"Simulated data", b"12.0 kg", b"<dd>3</dd>", b"S$170.00",
+                  b"illustrative S$85.00 fee per pickup", b"Potential waste diverted",
+                  b"No waste was collected or recycled", b"The figures are listed above"):
+        assert value in page.data
+    assert b"8.5 kg" not in page.data
+    assert page.headers["Cache-Control"] == "no-store"
+    assert client.post("/analytics").status_code == 405
+
+
+def test_demo_analytics_uses_manual_category_and_is_session_isolated(client, offline_provider):
+    other = client.application.test_client()
+    enter_demo(client)
+    enter_demo(other)
+    assert post_snap(client).status_code == 303
+    empty = client.get("/analytics?category=coffee_grounds")
+    assert b"No sample analytics are available for fruit and vegetables" in empty.data
+    assert b"chart.umd" not in empty.data
+    assert confirm_category(client, "coffee_grounds").location == "/snap/results"
+    assert b"Simulated data" in client.get("/analytics").data
+    assert b"no waste result in this session" in other.get("/analytics").data
+    assert not offline_provider
+
+
+def test_dashboard_chart_payload_escapes_outlet_names(client, monkeypatch):
+    from app.wastematch import snap as routes
+
+    register_session(client)
+    seed_recognition(client, "coffee_grounds")
+    sample = sample_pool("coffee_grounds")
+    unsafe = "</script><img src=x onerror=alert(1)>"
+    sample["outlet_details"] = ({**sample["outlet_details"][0], "name": unsafe}, *sample["outlet_details"][1:])
+    monkeypatch.setattr(routes, "sample_pool", lambda _: sample)
+    page = client.get("/analytics")
+    assert unsafe.encode() not in page.data
+    assert b"&lt;/script&gt;" in page.data
+    assert rb"\u003c/script\u003e" in page.data

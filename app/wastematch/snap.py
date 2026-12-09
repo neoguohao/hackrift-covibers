@@ -12,8 +12,10 @@ from ..auth.session_store import (
     SnapDraft, get_snap_draft, is_demo_session, save_snap_draft, select_snap_category,
 )
 from . import ai
+from .analytics import sample_summary
 from .contracts import WASTE_TYPES
 from .matching import sample_matches
+from .pooling import sample_pool
 
 snap = Blueprint("snap", __name__, template_folder="templates", static_folder="static",
                  static_url_path="/snap-assets")
@@ -30,7 +32,13 @@ CATEGORY_NAMES = {
     "not_food": "Non-food waste",
 }
 
-snap.after_request(protect_auth_response)
+@snap.after_request
+def _protect_feature_response(response):
+    protect_auth_response(response)
+    if request.endpoint == "snap.pool":
+        # OpenStreetMap tile requests receive the site origin only.
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
 
 
 def _draft_access(view):
@@ -95,6 +103,33 @@ def match(demo: bool):
     return render_template(
         "snap/match.html", draft=draft, demo=demo,
         matches=sample_matches(category) if category else [], **context,
+    )
+
+
+@snap.get("/pool")
+@_draft_access
+def pool(demo: bool):
+    draft = get_snap_draft()
+    if draft is None:
+        return render_template("snap/pool.html", draft=None)
+    context = _draft_context(draft)
+    category = context["effective_category"]
+    scenario = sample_pool(category) if category else None
+    return render_template("snap/pool.html", draft=draft, scenario=scenario, **context)
+
+
+@snap.get("/analytics")
+@_draft_access
+def analytics(demo: bool):
+    draft = get_snap_draft()
+    if draft is None:
+        return render_template("snap/analytics.html", draft=None)
+    context = _draft_context(draft)
+    category = context["effective_category"]
+    scenario = sample_pool(category) if category else None
+    summary = sample_summary(scenario) if scenario else None
+    return render_template(
+        "snap/analytics.html", draft=draft, scenario=scenario, summary=summary, **context,
     )
 
 
