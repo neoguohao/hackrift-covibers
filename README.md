@@ -56,7 +56,15 @@ Every result contains `waste_type`, `contaminants`, `clean_enough`, `tip`, `ai_o
 
 The current labels cover coffee grounds, bread, okara, spent grain, fruit and vegetables, mixed cooked food and a single non-food category. The team should agree on recyclable material categories before using these labels for matching. `match_recyclers` and `build_pools` are inherited stubs with fixed example data.
 
-Snap and Match verify registered users with `login_required` and check demo sessions server-side. Snap applies CSRF protection to submissions and category changes. Match reads the current session draft. Its sample adapter only calls the existing `match_recyclers(waste_type)` stub for coffee grounds. Once WZ provides the real implementation, use it for registered access and keep the demo fixture path separate. Pool will need WZ’s pooling implementation and sample outlets, waste logs and recycler identifiers before the map can show collection groups.
+Snap, Match and Pool verify registered users with `login_required` and check demo sessions server-side. Snap applies CSRF protection to submissions and category changes. Match reads the current session draft. Its sample adapter only calls the existing `match_recyclers(waste_type)` stub for coffee grounds. Once WZ provides the real implementation, use it for registered access and keep the demo fixture path separate.
+
+## Explore pooled collection
+
+From Match, choose **Explore collection pools**. The coffee-grounds scenario shows three illustrative outlets in Singapore with 12 kg combined against a 10 kg sample minimum. The session's own weight stays separate from the sample, and the threshold applies only to the scenario. Pool uses the same category as Match, including a manual confirmation. Other categories show an empty state.
+
+Pool uses pinned Leaflet assets from jsDelivr and interactive OpenStreetMap tiles. If either is unavailable, the page still shows the participating outlets, neighbourhoods, quantities, illustrative collection point and sample readiness. Pool does not request device location. The browser sends the site origin for tile requests and uses its normal HTTP cache. See the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/) before expanding beyond demo traffic.
+
+The sample provider in `app/wastematch/pooling.py` uses the shared `CollectionPool` fields and adds map display details. To integrate WZ’s `build_pools(outlets, logs, recyclers)`, first agree on outlet coordinates and identifiers, waste-log joins, recycler collection points and readiness rules. Keep sample data visibly separate. Stage 2H will need D’s cost and impact functions, units and assumptions, and stable pool identifiers for aggregation. The sample threshold and totals are illustrative values.
 
 ## Configure Supabase
 
