@@ -179,8 +179,7 @@ def test_pauses_between_tries(two_models, monkeypatch):
     assert pauses == [ai.RETRY_DELAY, ai.RETRY_DELAY]
 
 
-def test_patience_fits_under_server_worker_timeout():
-    # gunicorn kills a request after 30 s by default; leave room for photo preparation.
+def test_recognition_has_a_bounded_attempt_budget():
     assert ai.MAX_ATTEMPTS == 3
     assert 10 <= ai.REQUEST_SECONDS < ai.PROVIDER_SECONDS <= 25
 
@@ -196,6 +195,43 @@ def test_overall_deadline_caps_every_try_together(config, wire, monkeypatch):
     assert ai.analyse_photo(photo())["source"] == "unavailable"
     assert time.monotonic() - start < ai.PROVIDER_SECONDS + 0.2
     assert len(wire[1]) == 2
+
+
+def test_first_attempt_needs_full_budget_after_preprocessing(config, wire, monkeypatch):
+    clock = [0.0]
+    prepare = ai._prepare_image
+
+    def slow_prepare(image):
+        clock[0] = ai.PROVIDER_SECONDS - ai.REQUEST_SECONDS + 0.1
+        return prepare(image)
+
+    monkeypatch.setattr(ai, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(ai, "_prepare_image", slow_prepare)
+    config["RECOGNITION_MODE"] = "auto"
+    assert ai.analyse_photo(DEMO)["source"] == "mock"
+    assert wire[1] == []
+
+
+def test_late_result_cannot_win_before_the_overall_deadline(two_models, monkeypatch):
+    clock = [0.0]
+    models = []
+
+    async def request(_key, model, _image, _mime):
+        models.append(model)
+        if model == "first-model":
+            clock[0] += ai.REQUEST_SECONDS + 0.1
+            return ai._check_answer(json.dumps({**CLEAN, "tip": "Late primary"}))
+        return ai._check_answer(json.dumps({**CLEAN, "tip": "Timely backup"}))
+
+    async def pause(delay):
+        clock[0] += delay
+
+    monkeypatch.setattr(ai, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(ai, "_request_model", request)
+    monkeypatch.setattr(ai.asyncio, "sleep", pause)
+    result = ai.analyse_photo(photo())
+    assert models == ["first-model", "backup-model"]
+    assert result["source"] == "gemini" and result["tip"] == "Timely backup"
 
 
 def test_real_settings_allow_two_slow_tries_within_the_cap():

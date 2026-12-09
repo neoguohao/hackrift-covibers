@@ -31,11 +31,9 @@ SEND_QUALITY = 85
 SEND_MIME = "image/jpeg"
 # Patience with Gemini: Google is sometimes briefly busy (503) or slow. Up to 3 tries,
 # taking turns between the models, 11 s each, with a 1 s pause between tries.
-# PROVIDER_SECONDS is a hard cap on the whole of analyse_photo (photo preparation
-# included): the clock starts before the photo is prepared, and a try only starts
-# if a full try still fits. Busy replies come back fast, so all 3 tries usually fit;
-# if Google is just slow, 2 full tries fit (11 + 1 + 11 = 23 s, plus preparation).
-# 24 s leaves room under gunicorn's 30 s worker timeout for the rest of the request.
+# The deadline clock starts before photo preparation. Every new attempt needs the
+# full per-attempt budget. Async cancellation cannot interrupt synchronous work.
+# Two full calls and one retry delay need 23 s before preprocessing and overhead.
 MAX_ATTEMPTS = 3
 PROVIDER_SECONDS = 24
 REQUEST_SECONDS = 11
@@ -225,15 +223,16 @@ async def _generate(key, models, image_bytes, mime, deadline):
         async with asyncio.timeout(max(0, deadline - time.monotonic())):
             while plan:
                 model = plan.pop(0)
-                remaining = deadline - time.monotonic()
-                if remaining <= 0 or (attempt and remaining < REQUEST_SECONDS):
+                attempt_deadline = time.monotonic() + REQUEST_SECONDS
+                if attempt_deadline > deadline:
                     break
                 try:
                     result = await asyncio.wait_for(
-                        _request_model(key, model, image_bytes, mime), min(remaining, REQUEST_SECONDS)
+                        _request_model(key, model, image_bytes, mime), REQUEST_SECONDS
                     )
-                    if time.monotonic() >= deadline:
-                        break
+                    # A blocked event loop can deliver a result after cancellation was due.
+                    if time.monotonic() >= attempt_deadline:
+                        raise TimeoutError
                     return result
                 except errors.APIError as exc:
                     others = [m for m in models if m != model]

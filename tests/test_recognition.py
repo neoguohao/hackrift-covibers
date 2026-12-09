@@ -150,6 +150,7 @@ def test_retry_recovers(wire):
 def test_total_deadline_cancels_slow_provider(config, wire, monkeypatch):
     config["RECOGNITION_MODE"] = "auto"
     monkeypatch.setattr(ai, "PROVIDER_SECONDS", 1)
+    monkeypatch.setattr(ai, "REQUEST_SECONDS", 0.8)
     wire[0].append("slow")
     start = time.monotonic()
     assert ai.analyse_photo(DEMO)["source"] == "mock"
