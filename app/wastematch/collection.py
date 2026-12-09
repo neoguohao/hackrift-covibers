@@ -1,10 +1,13 @@
 """Wenzhuo's collection grouping from feature/wz-ai at 38fb8ba."""
 
+import csv
 from datetime import date, timedelta
 from decimal import Decimal
+from functools import lru_cache
 import math
+from pathlib import Path
 
-from .contracts import BuiltPool
+from .contracts import BuiltPool, PoolDetail, PoolView
 from .matching import WASTE_NAMES, _number, recycler_options
 
 
@@ -39,7 +42,7 @@ def dated_contributions(logs, outlet_ids):
     return dated
 
 
-def build_pools(outlets, logs, recyclers, radius_km=1.0, window_days=7) -> list[BuiltPool]:
+def build_pools(outlets, logs, recyclers, radius_km=1.0, window_days=7, extra=None) -> list[BuiltPool]:
     """Group nearby outlets with the same waste type into shared pickups. No AI, deterministic.
 
     1. Clean logs from the last `window_days` (counting back from the latest date in
@@ -51,6 +54,8 @@ def build_pools(outlets, logs, recyclers, radius_km=1.0, window_days=7) -> list[
        minimum. Repeat until every outlet is in a pool. A big outlet can pool alone.
     4. Leftovers: a not-ready pool joins the nearest ready pool of the same waste type
        if ALL its outlets are within `radius_km` of that pool's seed. Others stay not-ready.
+    `extra` (optional) is {(outlet_id, waste_type): kg} added to those totals before
+    grouping, e.g. the kg just confirmed on Snap. It is never saved anywhere.
     `outlets` are outlet IDs (as d's impact.py expects); `outlet_names` are for display.
     `lat`/`lon` mark the pool area (kg-weighted centre) for the map, not a drop-off point:
     one shared booking, and the truck collects from each outlet in the pool.
@@ -83,6 +88,13 @@ def build_pools(outlets, logs, recyclers, radius_km=1.0, window_days=7) -> list[
             raise ValueError("Invalid clean waste quantity")
         per_outlet = kg_by_type.setdefault(waste_type, {})
         per_outlet[outlet_id] = per_outlet.get(outlet_id, 0) + Decimal(str(kg))
+    for (outlet_id, waste_type), kg in (extra or {}).items():
+        kg = _number(kg)
+        if outlet_id not in places or waste_type not in WASTE_NAMES or kg is None or kg < 0:
+            raise ValueError("Invalid extra contribution")
+        if kg:
+            per_outlet = kg_by_type.setdefault(waste_type, {})
+            per_outlet[outlet_id] = per_outlet.get(outlet_id, 0) + Decimal(str(kg))
 
     pools = []
     for waste_type in WASTE_NAMES:  # fixed order, so the result is always the same
@@ -146,3 +158,100 @@ def build_pools(outlets, logs, recyclers, radius_km=1.0, window_days=7) -> list[
                 "lon": round(sum(places[o][2] * outlet_kg[o] for o in members) / total_kg, 5),
             })
     return pools
+
+
+# ---------------------------------------------------------------- pool_view (for the Pool page)
+
+# The demo café on the Pool page: "Teck Lim Juice Bar", whose fruit_veg pool is just
+# short of the 80 kg minimum, so a Snap of ~10 kg visibly makes the pool ready.
+DEMO_OUTLET_ID = "O20"
+_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+
+
+@lru_cache(maxsize=1)
+def _read_data():
+    """Read outlets.csv, logs.csv and recyclers.csv once; later calls reuse them."""
+    from .impact import load_recyclers  # imported here: impact.py is d's module
+
+    def read(name):
+        with (_DATA_DIR / name).open(encoding="utf-8-sig", newline="") as file:
+            return tuple(csv.DictReader(file))
+
+    return read("outlets.csv"), read("logs.csv"), tuple(load_recyclers())
+
+
+def outlet_options() -> list[tuple[str, str]]:
+    """[(outlet_id, name)] for a dropdown, in the order of outlets.csv."""
+    outlets, _, _ = _read_data()
+    return [(row["outlet_id"], row["name"]) for row in outlets]
+
+
+def pool_view(waste_type, my_outlet_id=None, extra_kg=0.0, radius_km=1.0, window_days=7) -> PoolView:
+    """Everything the Pool and Impact pages need for one waste type, from the real CSVs.
+
+    extra_kg is the weight the user just confirmed on Snap. It is added to my_outlet_id's
+    total for this waste type BEFORE pooling, only for this call (never saved).
+    "before" is the pool that held my outlet without extra_kg; "after" is with it.
+    Unknown types, or types with no recycler, return recycler=None and no pools.
+    """
+    extra = _number(extra_kg)
+    if extra is None or extra < 0:
+        raise ValueError("extra_kg must be a number of 0 or more")
+    outlets, logs, recyclers = _read_data()
+    known = {row["outlet_id"] for row in outlets}
+    if my_outlet_id is not None and my_outlet_id not in known:
+        raise ValueError("Unknown outlet")
+    if extra and my_outlet_id is None:
+        raise ValueError("extra_kg needs my_outlet_id")
+
+    empty: PoolView = {"waste_type": waste_type, "recycler": None, "pools": [],
+                       "my_pool": None, "before": None, "after": None}
+    options = recycler_options(recyclers, waste_type)
+    if not options:
+        return empty
+    empty["recycler"] = {key: options[0][key] for key in ("company", "min_load_kg", "pickup_fee_sgd")}
+
+    def mine(pools):
+        return next((pool for pool in pools if my_outlet_id in pool["outlets"]), None)
+
+    def summary(pool):
+        return None if pool is None else {"total_kg": pool["total_kg"], "ready": pool["ready"]}
+
+    def of_type(pools):
+        return [pool for pool in pools if pool["waste_type"] == waste_type]
+
+    base = of_type(build_pools(outlets, logs, recyclers, radius_km, window_days))
+    if extra:
+        added = {(my_outlet_id, waste_type): extra}
+        pools = of_type(build_pools(outlets, logs, recyclers, radius_km, window_days, added))
+    else:
+        pools = base
+    detailed = [_detail(pool, outlets, recyclers, my_outlet_id) for pool in pools]
+    return {**empty, "pools": detailed,
+            "my_pool": next((pool for pool in detailed if pool["is_mine"]), None),
+            "before": summary(mine(base)), "after": summary(mine(pools))}
+
+
+def _detail(pool, outlets, recyclers, my_outlet_id) -> PoolDetail:
+    """Add per-outlet places, kg to go, is_mine and d's cost split to one pool."""
+    from .impact import cost_split  # d's rule: share of one fee, by kg
+
+    by_id = {row["outlet_id"]: row for row in outlets}
+    fee = pool["pickup_fee_sgd"]
+    return {
+        **pool,
+        "outlets_detail": [
+            {"id": oid, "name": by_id[oid]["name"], "lat": float(by_id[oid]["lat"]),
+             "lon": float(by_id[oid]["lon"]), "kg": pool["outlet_kg"][oid]}
+            for oid in pool["outlets"]
+        ],
+        "kg_to_go": 0.0 if pool["ready"] else round(pool["min_load_kg"] - pool["total_kg"], 1),
+        "is_mine": my_outlet_id in pool["outlets"],
+        # alone_sgd follows d's impact_summary: an outlet booking by itself pays the full fee.
+        "costs": [
+            {"outlet_id": row["outlet"], "name": by_id[row["outlet"]]["name"],
+             "kg": pool["outlet_kg"][row["outlet"]], "pooled_sgd": row["cost_sgd"],
+             "alone_sgd": fee}
+            for row in cost_split(pool, list(recyclers))
+        ],
+    }

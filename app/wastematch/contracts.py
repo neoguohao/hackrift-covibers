@@ -42,6 +42,51 @@ class BuiltPool(CollectionPool):
     ready: bool
 
 
+class PoolOutlet(TypedDict):
+    id: str
+    name: str
+    lat: float
+    lon: float
+    kg: float
+
+
+class PoolCost(TypedDict):
+    """One outlet's share of a pooled pickup vs booking the recycler by itself."""
+    outlet_id: str
+    name: str
+    kg: float
+    pooled_sgd: float
+    alone_sgd: float
+
+
+class PoolDetail(BuiltPool):
+    outlets_detail: list[PoolOutlet]
+    kg_to_go: float
+    is_mine: bool
+    costs: list[PoolCost]
+
+
+class PoolRecycler(TypedDict):
+    company: str
+    min_load_kg: float
+    pickup_fee_sgd: float
+
+
+class PoolSnapshot(TypedDict):
+    total_kg: float
+    ready: bool
+
+
+class PoolView(TypedDict):
+    """pool_view(): one waste type's pools from the real CSVs, plus the user's pool."""
+    waste_type: str
+    recycler: PoolRecycler | None
+    pools: list[PoolDetail]
+    my_pool: PoolDetail | None
+    before: PoolSnapshot | None
+    after: PoolSnapshot | None
+
+
 class ImpactSummary(TypedDict):
     kg_diverted: float
     cost_alone: float
