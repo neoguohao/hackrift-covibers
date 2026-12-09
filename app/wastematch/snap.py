@@ -14,7 +14,7 @@ from ..auth.session_store import (
 from . import ai
 from .analytics import sample_summary
 from .contracts import WASTE_TYPES
-from .matching import sample_matches
+from .matching import match_recyclers
 from .pooling import sample_pool
 
 snap = Blueprint("snap", __name__, template_folder="templates", static_folder="static",
@@ -102,7 +102,7 @@ def match(demo: bool):
     category = context["effective_category"]
     return render_template(
         "snap/match.html", draft=draft, demo=demo,
-        matches=sample_matches(category) if category else [], **context,
+        matches=match_recyclers(category) if category and category != "not_food" else [], **context,
     )
 
 

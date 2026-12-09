@@ -59,9 +59,9 @@ In `auto`, only transient failures or exhausted time can trigger simulated recog
 
 Every result contains `waste_type`, `contaminants`, `clean_enough`, `tip`, `ai_ok` and `source`. Only validated Gemini results have `source=gemini` and `ai_ok=True`. Display **Simulated demo result** for `source=mock`. For `source=unavailable`, prompt for manual selection and treat cleanliness as undetermined.
 
-The current labels cover coffee grounds, bread, okara, spent grain, fruit and vegetables, mixed cooked food and a single non-food category. The team should agree on recyclable material categories before using these labels for matching. `match_recyclers` and `build_pools` are inherited stubs with fixed example data.
+The current labels cover coffee grounds, bread, okara, spent grain, fruit and vegetables, mixed cooked food and a single non-food category. Match uses Divya’s recycler CSV and Wenzhuo’s category matcher to cover the six food categories. Unknown waste needs a confirmed category. Non-food waste is outside these listings.
 
-Snap, Match and Pool verify registered users with `login_required` and check demo sessions server-side. Snap applies CSRF protection to submissions and category changes. Match reads the current session draft. Its sample adapter only calls the existing `match_recyclers(waste_type)` stub for coffee grounds. Once WZ provides the real implementation, use it for registered access and keep the demo fixture path separate.
+Snap, Match and Pool verify registered users with `login_required` and check demo sessions server-side. Snap applies CSRF protection to submissions and category changes. Match reads the current session draft, including any manually confirmed category. Results show category compatibility and simulated collection terms. Collection eligibility requires a separate check of contamination, weight and recycler requirements. Pool continues to use the coffee-grounds walkthrough.
 
 ## Explore pooled collection
 

@@ -35,24 +35,27 @@
     </div>
     {% if draft %}
     <div class="snap-panel">
-        <h2>Sample recycler matches</h2>
-        <p class="snap-help">Demo data only. Verify acceptance and collection requirements directly with a recycler.</p>
+        <h2>Recycler matches</h2>
+        <p class="snap-help">Demo data only. Minimum weights and fees are simulated. Verify acceptance and collection requirements directly with a recycler.</p>
         {% if not effective_category %}
-        <p>Confirm a waste category on the results page to see whether a sample is available.</p>
+        <p>Confirm a waste category on the results page to find compatible recyclers.</p>
+        {% elif effective_category == "not_food" %}
+        <p>Non-food items are outside the scope of these food waste recycler listings.</p>
         {% elif not matches %}
-        <p>No sample match is available for this category. The current demonstration covers coffee grounds.</p>
+        <p>No recycler matches with valid terms are available for this category.</p>
         {% else %}
         <ul class="match-list">
             {% for match in matches %}
             <li>
                 <h3>{{ match.company }}</h3>
                 <p>{{ match.reason }}</p>
+                <p>Simulated minimum {{ "%g" | format(match.min_load_kg) }} kg · Simulated pickup fee S${{ "%.2f" | format(match.pickup_fee_sgd) }}</p>
             </li>
             {% endfor %}
         </ul>
-        <p>Collection suitability requires a separate check of the waste and the recycler’s requirements.</p>
+        <p>Matches indicate category compatibility only. Collection suitability requires a separate check of weight, contamination and the recycler’s requirements.</p>
         {% endif %}
-        {% if effective_category %}
+        {% if effective_category == "coffee_grounds" %}
         <a class="button snap-result-action" href="{{ url_for('snap.pool') }}">Explore collection pools</a>
         {% endif %}
         {% if demo %}

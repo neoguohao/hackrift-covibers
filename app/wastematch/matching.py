@@ -1,7 +1,65 @@
-"""Sample recycler matches for the documented coffee-grounds demonstration."""
+"""Category-aware recycler matching and the legacy Pool walkthrough fixture."""
+
+import csv
+import logging
 
 from . import ai
 from .contracts import RecyclerMatch
+from .impact import RECYCLERS_CSV, _terms
+
+logger = logging.getLogger(__name__)
+
+# Category labels and minimum-load ordering adapted from Wenzhuo's matcher.
+WASTE_NAMES = {
+    "coffee_grounds": "coffee grounds",
+    "bread": "bread",
+    "okara": "okara (soybean pulp)",
+    "spent_grain": "spent grain",
+    "fruit_veg": "fruit and vegetables",
+    "cooked_mixed": "mixed cooked food",
+}
+
+
+class MatchWithTerms(RecyclerMatch):
+    min_load_kg: float
+    pickup_fee_sgd: float
+
+
+def _number(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def match_recyclers(waste_type: str) -> list[MatchWithTerms]:
+    """List category matches with unambiguous terms, smallest minimum first."""
+    name = WASTE_NAMES.get(waste_type)
+    if name is None:
+        return []
+    try:
+        with RECYCLERS_CSV.open(encoding="utf-8-sig", newline="") as file:
+            rows = [row for row in csv.DictReader(file) if row.get("waste_type") == waste_type]
+    except (OSError, UnicodeError, csv.Error):
+        logger.warning("Recycler list could not be read")
+        return []
+
+    for row in rows:
+        row["min_load_kg"] = _number(row.get("min_load_kg"))
+        row["pickup_fee_sgd"] = _number(row.get("pickup_fee_sgd"))
+
+    matches = []
+    for row in rows:
+        company = (row.get("company") or "").strip()
+        fee, minimum = _terms({"recycler": company, "waste_type": waste_type}, rows)
+        if fee is not None and minimum is not None:
+            matches.append({
+                "company": company,
+                "reason": f"Listed by NEA as accepting {name}.",
+                "min_load_kg": minimum,
+                "pickup_fee_sgd": fee,
+            })
+    return sorted(matches, key=lambda match: (match["min_load_kg"], match["company"]))
 
 
 def sample_matches(waste_type: str) -> list[RecyclerMatch]:

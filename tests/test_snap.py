@@ -310,7 +310,8 @@ def test_recognised_coffee_grounds_has_labelled_sample_match(client):
     assert b'href="/match">Find matching recyclers' in results
     assert b"Category for matching: <strong>Coffee grounds</strong>" in results
     page = client.get("/match")
-    for text in (b"8.5 kg", b"Coffee grounds", b"A1 Environment", b"turns them into new products",
+    for text in (b"8.5 kg", b"Coffee grounds", b"A1 Environment Pte Ltd", b"Listed by NEA as accepting coffee grounds.",
+                 b"Simulated minimum 90 kg", b"Simulated pickup fee S$85.00",
                  b"Gemini recognition", b"Demo data only", b"Collection suitability requires",
                  b'href="/pool">Explore collection pools'):
         assert text in page.data
@@ -318,13 +319,13 @@ def test_recognised_coffee_grounds_has_labelled_sample_match(client):
     assert client.post("/match").status_code == 405
 
 
-def test_demo_fruit_and_vegetables_has_no_sample_and_stays_isolated(client):
+def test_demo_fruit_and_vegetables_shows_category_match_and_stays_isolated(client):
     other = client.application.test_client()
     enter_demo(client)
     enter_demo(other)
     assert post_snap(client).location == "/snap/results"
     page = client.get("/match")
-    for text in (b"Fruit and vegetables", b"No sample match", b"Simulated demo result",
+    for text in (b"Fruit and vegetables", b"Envcares Pte Ltd", b"Simulated demo result",
                  b"Your demo selections are temporary"):
         assert text in page.data
     assert b"A1 Environment" not in page.data
@@ -350,20 +351,29 @@ def test_manual_override_keeps_original_contamination(client, category, source, 
     assert b"No contamination indicated" not in page.data
 
 
-def test_sample_provider_is_skipped_for_unsupported_categories_and_can_return_empty(client, monkeypatch):
+def test_manual_non_coffee_category_drives_match(client):
+    register_session(client)
+    seed_recognition(client, "unknown", source="unavailable")
+    assert confirm_category(client, "okara").location == "/snap/results"
+    page = client.get("/match")
+    assert b"Okara" in page.data and b"(confirmed manually)" in page.data
+    assert b"Ento Industries Ltd" in page.data and b"Undetermined" in page.data
+
+
+def test_match_provider_is_skipped_for_unsupported_categories_and_can_return_empty(client, monkeypatch):
     calls = []
 
     def empty(category):
         calls.append(category)
         return []
 
-    monkeypatch.setattr(ai, "match_recyclers", empty)
+    monkeypatch.setattr("app.wastematch.snap.match_recyclers", empty)
     register_session(client)
     seed_recognition(client, "not_food")
-    assert b"No sample match" in client.get("/match").data
+    assert b"Non-food items are outside the scope" in client.get("/match").data
     assert not calls
     assert confirm_category(client, "coffee_grounds").location == "/snap/results"
-    assert b"No sample match" in client.get("/match").data
+    assert b"No recycler matches with valid terms" in client.get("/match").data
     assert calls == ["coffee_grounds"]
 
 
