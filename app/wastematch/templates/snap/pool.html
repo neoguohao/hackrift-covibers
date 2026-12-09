@@ -20,6 +20,8 @@
         <h1 id="pool-title">Pool</h1>
         <p class="snap-notice"><strong>Simulated collection scenario.</strong> Locations and quantities are illustrative. No pickup has been arranged.</p>
         <p>The recycler collects waste from each participating outlet in one shared trip.</p>
+        {% if walkthrough %}<p>12 kg coffee-grounds walkthrough. The 10 kg minimum applies only to this example.</p>
+        {% else %}<p>Fictional outlet logs for {{ period }}. The map marks each outlet and the geographical centre of the group.</p>{% endif %}
         <p>Your {{ draft.weight_kg }} kg of {{ category_names[effective_category] | lower }} is separate from the sample total.
             Original assessment: {{ assessment(draft.recognition, source) | trim | lower }}.
             No collection eligibility has been confirmed for your waste.</p>
@@ -27,6 +29,13 @@
         <p class="snap-help">The original assessment may not apply to the category you confirmed.</p>
         {% endif %}
         <a class="button button-secondary" href="{{ url_for('snap.match') }}">Back to Match</a>
+        {% if groups and groups | length > 1 %}
+        <nav aria-label="Collection opportunities"><ul>
+            {% for group in groups %}
+            <li><a href="{{ url_for('snap.pool', pool=loop.index) }}"{% if loop.index == selection.pool %} aria-current="page"{% endif %}>Group {{ loop.index }} · {{ group.location }} · {{ group.total_kg }} kg</a></li>
+            {% endfor %}
+        </ul></nav>
+        {% endif %}
     </div>
     <div class="snap-panel" aria-labelledby="map-title">
         <h2 id="map-title">Singapore collection map</h2>
@@ -50,14 +59,21 @@
             <dd>{{ scenario.min_load_kg | round(2) }} kg</dd>
             <dt>Sample readiness</dt>
             <dd>{{ "Sample minimum met" if scenario.ready else "Sample below minimum" }}</dd>
+            {% if not walkthrough %}
+            <dt>Remaining to reach the minimum</dt>
+            <dd>{{ ([0, scenario.min_load_kg - scenario.total_kg] | max) | round(3) }} kg</dd>
+            <dt>Simulated fee for one shared trip</dt>
+            <dd>{{ "S$%.2f" | format(scenario.pickup_fee_sgd) }}</dd>
+            {% endif %}
         </dl>
         <h3>Sample F&amp;B businesses</h3>
         <ul class="pool-outlets">
             {% for outlet in scenario.outlet_details %}
-            <li><span><strong>{{ outlet.name }}</strong><br>{{ outlet.area }}</span><span>{{ outlet.kg }} kg</span></li>
+            <li><span><strong>{{ outlet.name }}</strong><br>{{ outlet.area }}</span><span>{{ outlet.kg }} kg{% if not walkthrough %}<br>{{ "S$%.2f" | format(outlet.cost_sgd) }} estimated share{% endif %}</span></li>
             {% endfor %}
         </ul>
-        <a class="button snap-result-action" href="{{ url_for('snap.analytics') }}">View analytics</a>
+        {% if not walkthrough and not scenario.ready %}<p>Fee shares illustrate the current weights. This group is below the collection minimum.</p>{% endif %}
+        <a class="button snap-result-action" href="{{ url_for('snap.analytics', **selection) }}">View analytics</a>
     </div>
 </section>
 {% else %}
@@ -71,7 +87,8 @@
         <p>Confirm a waste category to see whether a sample collection scenario is available.</p>
         <a class="button" href="{{ url_for('snap.results') }}">Confirm waste category</a>
         {% else %}
-        <p>No sample collection scenario is available for {{ category_names[effective_category] | lower }}. The current demonstration covers coffee grounds.</p>
+        {% if data_error %}<p>The simulated collection data is unavailable.</p>
+        {% else %}<p>No sample collection scenario is available for {{ category_names[effective_category] | lower }}{% if period %} for {{ period }}{% endif %}.</p>{% endif %}
         <a class="button button-secondary" href="{{ url_for('snap.match') }}">Back to Match</a>
         {% endif %}
     </div>

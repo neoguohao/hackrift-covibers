@@ -55,8 +55,11 @@
         </ul>
         <p>Matches indicate category compatibility only. Collection suitability requires a separate check of weight, contamination and the recycler’s requirements.</p>
         {% endif %}
-        {% if effective_category == "coffee_grounds" %}
+        {% if matches %}
         <a class="button snap-result-action" href="{{ url_for('snap.pool') }}">Explore collection pools</a>
+        {% endif %}
+        {% if effective_category == "coffee_grounds" %}
+        <a class="button button-secondary" href="{{ url_for('snap.pool', view='walkthrough') }}">View 12 kg walkthrough</a>
         {% endif %}
         {% if demo %}
         <p class="snap-help snap-result-action">Your demo selections are temporary and expire with this session.</p>

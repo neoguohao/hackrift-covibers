@@ -31,9 +31,14 @@ def test_mock_and_unavailable_results_share_the_output_contract(client):
     )
 
 
-def test_existing_stubs_supply_the_required_output_fields():
+def test_match_and_pool_supply_the_required_output_fields():
     matches = ai.match_recyclers("coffee_grounds")
-    pools = ai.build_pools([], [], matches)
+    pools = ai.build_pools(
+        [{"outlet_id": "A", "lat": 1.28, "lon": 103.84}],
+        [{"outlet_id": "A", "date": "2026-12-06", "clean": True,
+          "waste_type": "coffee_grounds", "kg": 12}],
+        [{**matches[0], "waste_type": "coffee_grounds", "min_load_kg": 90, "pickup_fee_sgd": 85}],
+    )
     assert matches and pools
     for match in matches:
         assert contracts.RecyclerMatch.__required_keys__ <= match.keys()

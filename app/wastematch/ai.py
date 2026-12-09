@@ -15,6 +15,7 @@ from google.genai import errors, types
 import httpx
 from PIL import Image
 
+from .collection import build_pools
 from .contracts import WASTE_TYPES as AGREED_WASTE_TYPES, RecognitionResult
 
 logger = logging.getLogger(__name__)
@@ -242,21 +243,5 @@ def match_recyclers(waste_type):
         {
             "company": "A1 Environment",
             "reason": "Accepts used coffee grounds and turns them into new products.",
-        }
-    ]
-
-
-def build_pools(outlets, logs, recyclers):
-    """Group nearby outlets with the same waste type into shared pickups."""
-    return [
-        {
-            "recycler": "A1 Environment",
-            "waste_type": "coffee_grounds",
-            "outlets": ["Café A", "Café B", "Café C"],
-            "total_kg": 12.0,
-            "min_load_kg": 10.0,
-            "ready": True,
-            "lat": 1.2764,
-            "lon": 103.8446,
         }
     ]

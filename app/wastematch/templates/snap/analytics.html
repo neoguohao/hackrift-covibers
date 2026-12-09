@@ -15,6 +15,7 @@
 <section class="container snap-layout snap-subpage" aria-labelledby="analytics-title">
     <div class="snap-panel analytics-intro">
         <h1 id="analytics-title">Analytics</h1>
+        {% if period %}<p>Selected simulated collection group · {{ period }}</p>{% elif walkthrough %}<p>12 kg coffee-grounds walkthrough</p>{% endif %}
         {% if summary %}
         <p class="snap-notice"><strong>Simulated data.</strong> These figures describe the {{ category_names[scenario.waste_type] | lower }} sample in Pool. No waste was collected or recycled in this scenario.</p>
         <p>Your session’s waste weight is separate from these figures.</p>
@@ -27,8 +28,12 @@
         <p>There’s no waste result in this session. Analyse a photo in Snap to continue.</p>
         {% elif not effective_category %}
         <p>Confirm a waste category on the results page to check for a sample.</p>
+        {% elif data_error %}
+        <p>The simulated collection data is unavailable.</p>
         {% elif not scenario %}
-        <p>No sample analytics are available for {{ category_names[effective_category] | lower }}. The current demonstration covers coffee grounds.</p>
+        <p>No sample analytics are available for {{ category_names[effective_category] | lower }}.</p>
+        {% elif not scenario.ready %}
+        <p>This simulated group is below its collection minimum. Its waste and fees are excluded from potential diversion and savings.</p>
         {% else %}
         <p>Sample analytics are unavailable for this collection scenario.</p>
         {% endif %}
@@ -37,7 +42,7 @@
         {% elif not effective_category %}
         <a class="button" href="{{ url_for('snap.results') }}">Confirm waste category</a>
         {% else %}
-        <a class="button button-secondary" href="{{ url_for('snap.pool') }}">Back to Pool</a>
+        <a class="button button-secondary" href="{{ url_for('snap.pool', **selection) }}">Back to Pool</a>
         {% endif %}
     </div>
     {% if summary %}

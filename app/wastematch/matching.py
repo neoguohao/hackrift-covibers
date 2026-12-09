@@ -2,8 +2,8 @@
 
 import csv
 import logging
+import math
 
-from . import ai
 from .contracts import RecyclerMatch
 from .impact import RECYCLERS_CSV, _terms
 
@@ -26,31 +26,43 @@ class MatchWithTerms(RecyclerMatch):
 
 
 def _number(value):
+    if isinstance(value, bool):
+        return None
     try:
-        return float(value)
-    except (TypeError, ValueError):
+        number = float(value)
+        return number if math.isfinite(number) else None
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
 def match_recyclers(waste_type: str) -> list[MatchWithTerms]:
     """List category matches with unambiguous terms, smallest minimum first."""
-    name = WASTE_NAMES.get(waste_type)
-    if name is None:
+    if waste_type not in WASTE_NAMES:
         return []
     try:
         with RECYCLERS_CSV.open(encoding="utf-8-sig", newline="") as file:
-            rows = [row for row in csv.DictReader(file) if row.get("waste_type") == waste_type]
+            rows = list(csv.DictReader(file))
     except (OSError, UnicodeError, csv.Error):
         logger.warning("Recycler list could not be read")
         return []
 
-    for row in rows:
-        row["min_load_kg"] = _number(row.get("min_load_kg"))
-        row["pickup_fee_sgd"] = _number(row.get("pickup_fee_sgd"))
+    return recycler_options(rows, waste_type)
+
+
+def recycler_options(rows, waste_type):
+    """Shared exact-category and unambiguous company terms, in accessibility order."""
+    name = WASTE_NAMES.get(waste_type)
+    if name is None:
+        return []
+    rows = [{**row, "min_load_kg": _number(row.get("min_load_kg")),
+             "pickup_fee_sgd": _number(row.get("pickup_fee_sgd"))}
+            for row in rows if row.get("waste_type") == waste_type]
 
     matches = []
     for row in rows:
-        company = (row.get("company") or "").strip()
+        if not isinstance(row.get("company"), str):
+            continue
+        company = row["company"].strip()
         fee, minimum = _terms({"recycler": company, "waste_type": waste_type}, rows)
         if fee is not None and minimum is not None:
             matches.append({
@@ -66,4 +78,5 @@ def sample_matches(waste_type: str) -> list[RecyclerMatch]:
     """Expose the current fixed fixture only for its intended category."""
     if waste_type != "coffee_grounds":
         return []
-    return ai.match_recyclers(waste_type)
+    from .ai import match_recyclers as walkthrough_match
+    return walkthrough_match(waste_type)

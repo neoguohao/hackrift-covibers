@@ -1,10 +1,11 @@
 """Snap form, recognition submission and session-scoped draft."""
 
 from functools import wraps
+import csv
 import math
 from pathlib import Path
 
-from flask import Blueprint, current_app, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, redirect, render_template, request, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from ..auth import login_required, protect_auth_response, protect_forms
@@ -14,8 +15,9 @@ from ..auth.session_store import (
 from . import ai
 from .analytics import sample_summary
 from .contracts import WASTE_TYPES
+from .impact import impact_summary
 from .matching import match_recyclers
-from .pooling import sample_pool
+from .pooling import dataset_pools, sample_pool
 
 snap = Blueprint("snap", __name__, template_folder="templates", static_folder="static",
                  static_url_path="/snap-assets")
@@ -113,9 +115,8 @@ def pool(demo: bool):
     if draft is None:
         return render_template("snap/pool.html", draft=None)
     context = _draft_context(draft)
-    category = context["effective_category"]
-    scenario = sample_pool(category) if category else None
-    return render_template("snap/pool.html", draft=draft, scenario=scenario, **context)
+    return render_template("snap/pool.html", draft=draft,
+                           **_collection_view(context["effective_category"]), **context)
 
 
 @snap.get("/analytics")
@@ -125,12 +126,33 @@ def analytics(demo: bool):
     if draft is None:
         return render_template("snap/analytics.html", draft=None)
     context = _draft_context(draft)
-    category = context["effective_category"]
-    scenario = sample_pool(category) if category else None
-    summary = sample_summary(scenario) if scenario else None
+    view = _collection_view(context["effective_category"])
+    scenario = view["scenario"]
+    summary = None
+    if scenario and scenario["ready"]:
+        summary = sample_summary(scenario) if view["walkthrough"] else impact_summary([scenario])
     return render_template(
-        "snap/analytics.html", draft=draft, scenario=scenario, summary=summary, **context,
+        "snap/analytics.html", draft=draft, summary=summary, **view, **context,
     )
+
+
+def _collection_view(category):
+    if request.args.get("view") == "walkthrough":
+        return {"scenario": sample_pool(category), "walkthrough": True,
+                "selection": {"view": "walkthrough"}}
+    try:
+        period, groups = dataset_pools(category)
+    except (OSError, ValueError, KeyError, csv.Error):
+        current_app.logger.warning("Simulated collection data could not be validated")
+        return {"scenario": None, "data_error": True, "selection": {}}
+    try:
+        index = int(request.args.get("pool", 1)) - 1
+    except ValueError:
+        abort(404)
+    if index < 0 or index >= max(1, len(groups)):
+        abort(404)
+    return {"scenario": groups[index] if groups else None, "walkthrough": False,
+            "groups": groups, "period": period, "selection": {"pool": index + 1}}
 
 
 def _render_results(draft: SnapDraft, demo: bool, *, error=None):

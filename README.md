@@ -61,23 +61,23 @@ Every result contains `waste_type`, `contaminants`, `clean_enough`, `tip`, `ai_o
 
 The current labels cover coffee grounds, bread, okara, spent grain, fruit and vegetables, mixed cooked food and a single non-food category. Match uses Divya’s recycler CSV and Wenzhuo’s category matcher to cover the six food categories. Unknown waste needs a confirmed category. Non-food waste is outside these listings.
 
-Snap, Match and Pool verify registered users with `login_required` and check demo sessions server-side. Snap applies CSRF protection to submissions and category changes. Match reads the current session draft, including any manually confirmed category. Results show category compatibility and simulated collection terms. Collection eligibility requires a separate check of contamination, weight and recycler requirements. Pool continues to use the coffee-grounds walkthrough.
+Snap, Match, Pool and Analytics verify registered or demo access server-side. Snap applies CSRF protection to submissions and category changes. Match and Pool use the current session’s manually confirmed category when available. A category match alone does not establish collection eligibility.
 
 ## Explore pooled collection
 
-From Match, choose **Explore collection pools**. The coffee-grounds scenario shows three illustrative outlets in Singapore with 12 kg combined against a 10 kg sample minimum. The session's own weight stays separate from the sample, and the threshold applies only to the scenario. Pool uses the same category as Match, including a manual confirmation. Other categories show an empty state.
+From Match, choose **Explore collection pools** for any of the six food waste categories. Pool groups clean contributions from fictional outlets in the latest seven days of the bundled logs. Choose a group to see its participating outlets, individual weights, minimum, remaining weight and illustrative fee shares. The weight submitted in Snap stays separate. Coffee grounds also offers a **View 12 kg walkthrough** link to the original three-outlet example.
 
 Pool uses pinned Leaflet assets from jsDelivr and interactive OpenStreetMap tiles. If either is unavailable, the page still shows the participating outlets, neighbourhoods, quantities, pool area and sample readiness. The recycler collects waste from each participating outlet in one shared trip. The pool's latitude and longitude mark its geographical centre for display. Pool does not request device location. The browser sends the site origin for tile requests and uses its normal HTTP cache. See the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/) before expanding beyond demo traffic.
 
-The sample provider in `app/wastematch/pooling.py` uses the shared `CollectionPool` fields and adds map display details. To integrate WZ’s `build_pools(outlets, logs, recyclers)`, first agree on outlet coordinates and identifiers, waste-log joins and readiness rules.
+Wenzhuo’s grouping in `collection.py` uses the recycler with the lowest valid collection minimum, with company name breaking ties. This prioritises collection accessibility over the lowest fee. Nearby outlets join within 1 km of the group’s seed. Below-minimum groups show the shortfall. The map centre is weighted by outlet contributions.
 
 ## View sample analytics
 
-Choose **View analytics** on the coffee-grounds Pool page. The dashboard uses the same three sample outlets and 12 kg of combined waste. Potential diversion describes the amount that could be diverted in this scenario. The current session’s waste does not contribute to the calculation.
+Choose **View analytics** for the selected group. The dashboard uses Divya’s impact calculations for that group and period. Below-minimum groups contribute no projected diversion or savings. The weekly simulation totals are available through the offline script.
 
-The dashboard uses D’s `impact_summary(pools, recyclers=None)` and simulated fee data from `origin/d-data`. It pairs the Pool walkthrough's 10 kg minimum with the S$85 fee in D's coffee-grounds row, which otherwise uses a 90 kg minimum. The comparison assumes three separately billable pickups or one shared pickup at the same fee. The resulting S$255 separate, S$85 pooled and S$170 difference are illustrative.
+The separate coffee walkthrough retains its own 10 kg minimum and S$85 simulated pickup fee. Its 12 kg corresponds to S$255 in hypothetical separate fees and S$85 pooled. Dataset coffee groups use the original 90 kg minimum.
 
-Pinned Chart.js renders the cost comparison and outlet quantities. The same figures remain readable if charts fail. Final integration needs WZ’s real pool output, verified service terms, and agreement on dataset joins and how to distinguish potential diversion from recorded collections.
+Pinned Chart.js renders the cost comparison and outlet quantities. The same figures remain readable if charts fail. All fees, potential diversion and savings are simulated.
 
 ## Configure Supabase
 

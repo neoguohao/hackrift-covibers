@@ -18,12 +18,13 @@ import json
 import math
 import sys
 from collections import defaultdict
-from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from app.wastematch.collection import build_pools, dated_contributions  # noqa: E402
+from app.wastematch.matching import recycler_options  # noqa: E402
 from app.wastematch.contracts import WASTE_TYPES  # noqa: E402
 from app.wastematch.impact import cost_split, impact_summary, load_recyclers  # noqa: E402
 
@@ -71,7 +72,7 @@ def cheapest(recyclers, waste_type):
 # ---------------------------------------------------------------- pooling
 
 def reference_build_pools(outlets, logs, recyclers):
-    """Fallback used ONLY while wz's build_pools is still the stub.
+    """Divya's original lowest-fee implementation for historical comparison.
 
     Same idea as the plan: clean logs only, same waste type, group neighbours
     within 1 km until the recycler's minimum load is reached.
@@ -129,21 +130,6 @@ def reference_build_pools(outlets, logs, recyclers):
     return pools
 
 
-def pick_build_pools(outlets, logs, recyclers):
-    """Use wz's build_pools if it is real; otherwise the reference version."""
-    try:
-        from app.wastematch.ai import build_pools
-    except Exception as exc:  # app not importable (e.g. packages not installed)
-        print(f"! could not import wz's build_pools ({exc.__class__.__name__}); using reference pooling")
-        return reference_build_pools, "reference (d)"
-    sample = build_pools(outlets, logs, recyclers)
-    known = {o["outlet_id"] for o in outlets} | {o["name"] for o in outlets}
-    if any(not set(p["outlets"]) <= known for p in sample):
-        print("! wz's build_pools still returns fixed example data; using reference pooling")
-        return reference_build_pools, "reference (d)"
-    return build_pools, "wz build_pools"
-
-
 # ---------------------------------------------------------------- simulation
 
 def simulate():
@@ -151,24 +137,16 @@ def simulate():
     outlet_ids = {o["outlet_id"] for o in outlets}
     if len(outlet_ids) != len(outlets) or not logs:
         raise ValueError("Simulation requires unique outlet IDs and dated logs")
-    seen = set()
     weeks = defaultdict(list)
-    for log in logs:
-        day = date.fromisoformat(log["date"])
-        key = day, log["outlet_id"]
-        if key in seen or key[1] not in outlet_ids:
-            raise ValueError("Duplicate daily contribution or unknown outlet")
-        seen.add(key)
+    for day, log in dated_contributions(logs, outlet_ids):
         if (log["waste_type"] not in WASTE_TYPES or not math.isfinite(log["kg"])
                 or log["kg"] <= 0 or type(log["clean"]) is not bool):
             raise ValueError("Invalid waste contribution")
         weeks[day.isocalendar()[:2]].append(log)
 
-    build_pools, pooling_source = pick_build_pools(outlets, logs, recyclers)
-
     weekly, all_pools = [], []
     for (year, week), week_logs in sorted(weeks.items()):
-        # Alone: each outlet books its own weekly pickup with the cheapest recycler
+        # Separate and pooled opportunities use the same lowest-minimum recycler.
         own = defaultdict(float)
         eligible_logs = [log for log in week_logs if log["clean"] and log["waste_type"] != "not_food"]
         for log in eligible_logs:
@@ -176,10 +154,10 @@ def simulate():
         kg_alone = 0.0
         outlets_alone = 0
         for (_outlet, waste_type), kg in own.items():
-            r = cheapest(recyclers, waste_type)
-            if r is None:
+            options = recycler_options(recyclers, waste_type)
+            if not options:
                 raise ValueError(f"Missing recycler terms for {waste_type}")
-            if kg >= r["min_load_kg"]:          # recycler only comes for a full load
+            if kg >= options[0]["min_load_kg"]:          # recycler only comes for a full load
                 kg_alone += kg
                 outlets_alone += 1
 
@@ -226,7 +204,7 @@ def simulate():
     results = {
         "label": "Simulated data",
         "period": f"{min(l['date'] for l in logs)} to {max(l['date'] for l in logs)} ({n_weeks} weeks)",
-        "pooling_used": pooling_source,
+        "pooling_used": "wz build_pools",
         "outlets": len(outlets),
         "clean_kg_logged": tot("clean_kg_logged"),
         "potential_kg_alone": tot("potential_kg_alone"),

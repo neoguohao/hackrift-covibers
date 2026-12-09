@@ -397,7 +397,7 @@ def test_registered_pool_scenario_totals_and_navigation(client):
     register_session(client)
     seed_recognition(client, "coffee_grounds")
     assert b'href="/pool">Explore collection pools' in client.get("/match").data
-    page = client.get("/pool")
+    page = client.get("/pool?view=walkthrough")
     assert page.status_code == 200
     assert page.headers["Cache-Control"] == "no-store"
     assert page.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
@@ -416,7 +416,7 @@ def test_registered_pool_scenario_totals_and_navigation(client):
                  b"The recycler collects waste from each participating outlet in one shared trip.",
                  b"Map of sample outlets and pool area", b"<dt>Pool area</dt>",
                  b"Sample minimum met", b"Collection summary", b"12.0 kg", b"8.5 kg",
-                 b'href="/analytics">View analytics'):
+                 b'href="/analytics?view=walkthrough">View analytics'):
         assert text in page.data
     assert b"8.5" not in json.dumps(data).encode()
 
@@ -426,11 +426,11 @@ def test_demo_pool_uses_effective_category_and_isolates_session(client, offline_
     enter_demo(client)
     enter_demo(other)
     assert post_snap(client).status_code == 303
-    empty = client.get("/pool?waste_type=coffee_grounds")
+    empty = client.get("/pool?view=walkthrough&waste_type=coffee_grounds")
     assert b"No sample collection scenario is available for fruit and vegetables" in empty.data
     assert b"leaflet" not in empty.data
     assert confirm_category(client, "coffee_grounds").status_code == 303
-    page = client.get("/pool")
+    page = client.get("/pool?view=walkthrough")
     assert b"Simulated collection scenario" in page.data
     assert map_data(page)["waste_type"] == "coffee_grounds"
     assert b"no waste result in this session" in other.get("/pool").data
@@ -447,7 +447,7 @@ def test_pool_readiness_applies_only_to_fixture(client, category, source, contam
     if category == "unknown":
         assert b"Confirm a waste category" in client.get("/pool").data
     assert confirm_category(client, "coffee_grounds").status_code == 303
-    page = client.get("/pool")
+    page = client.get("/pool?view=walkthrough")
     for text in (assessment, b"Sample minimum met", b"No collection eligibility has been confirmed",
                  b"original assessment may not apply"):
         assert text in page.data
@@ -462,7 +462,7 @@ def test_pool_escapes_rendered_data_and_json(client, monkeypatch):
     scenario = sample_pool("coffee_grounds")
     scenario["location"] = unsafe
     monkeypatch.setattr(routes, "sample_pool", lambda _: scenario)
-    page = client.get("/pool")
+    page = client.get("/pool?view=walkthrough")
     assert map_data(page)["location"] == unsafe
     assert unsafe.encode() not in page.data
     assert b"&lt;/script&gt;" in page.data
@@ -483,9 +483,9 @@ def test_analytics_requires_active_session_and_draft(client):
 def test_analytics_matches_pool_and_uses_documented_costs(client):
     register_session(client)
     seed_recognition(client, "coffee_grounds")
-    pool = client.get("/pool")
-    assert b'href="/analytics">View analytics' in pool.data
-    page = client.get("/analytics")
+    pool = client.get("/pool?view=walkthrough")
+    assert b'href="/analytics?view=walkthrough">View analytics' in pool.data
+    page = client.get("/analytics?view=walkthrough")
     expected = map_data(pool)
     payload = re.search(rb'id="analytics-data">(.*?)</script>', page.data, re.DOTALL)[1]
     assert json.loads(payload) == {
@@ -506,7 +506,7 @@ def test_demo_analytics_uses_manual_category_and_is_session_isolated(client, off
     enter_demo(client)
     enter_demo(other)
     assert post_snap(client).status_code == 303
-    empty = client.get("/analytics?category=coffee_grounds")
+    empty = client.get("/analytics?view=walkthrough&category=coffee_grounds")
     assert b"No sample analytics are available for fruit and vegetables" in empty.data
     assert b"chart.umd" not in empty.data
     assert confirm_category(client, "coffee_grounds").location == "/snap/results"
@@ -524,7 +524,52 @@ def test_dashboard_chart_payload_escapes_outlet_names(client, monkeypatch):
     unsafe = "</script><img src=x onerror=alert(1)>"
     sample["outlet_details"] = ({**sample["outlet_details"][0], "name": unsafe}, *sample["outlet_details"][1:])
     monkeypatch.setattr(routes, "sample_pool", lambda _: sample)
-    page = client.get("/analytics")
+    page = client.get("/analytics?view=walkthrough")
     assert unsafe.encode() not in page.data
     assert b"&lt;/script&gt;" in page.data
     assert rb"\u003c/script\u003e" in page.data
+
+
+@pytest.mark.parametrize("category", [
+    "coffee_grounds", "bread", "okara", "spent_grain", "fruit_veg", "cooked_mixed",
+])
+def test_dataset_match_pool_and_analytics(client, category):
+    register_session(client)
+    seed_recognition(client, category)
+    assert b'href="/pool">Explore collection pools' in client.get("/match").data
+    page = client.get("/pool")
+    group = map_data(page)
+    assert group["waste_type"] == category
+    assert b"2026-11-30 to 2026-12-06" in page.data
+    assert b"Use the collection summary for locations" in page.data
+    assert {o["id"]: o["kg"] for o in group["outlet_details"]} == group["outlet_kg"]
+    assert sum(group["outlet_kg"].values()) == pytest.approx(group["total_kg"])
+    assert sum(o["cost_sgd"] for o in group["outlet_details"]) == pytest.approx(group["pickup_fee_sgd"])
+    assert b'href="/analytics?pool=1"' in page.data
+    dashboard = client.get("/analytics?pool=1").data
+    if category == "fruit_veg":
+        assert not group["ready"] and b"7.1 kg" in page.data
+        assert b"below its collection minimum" in dashboard and b'id="analytics-data"' not in dashboard
+    else:
+        assert group["ready"] and str(group["total_kg"]).encode() in dashboard
+        assert b"Potential waste diverted" in dashboard
+
+
+def test_demo_selection_and_group_navigation_stay_in_its_draft(client, offline_provider):
+    other = client.application.test_client()
+    register_session(other)
+    seed_recognition(other, "not_food")
+    registered_checks = len(offline_provider)
+    enter_demo(client)
+    post_snap(client)
+    confirm_category(client, "coffee_grounds")
+    first = map_data(client.get("/pool"))
+    second = map_data(client.get("/pool?pool=2&waste_type=bread"))
+    assert (first["total_kg"], second["total_kg"]) == (128.1, 93.1)
+    assert set(first["outlets"]).isdisjoint(second["outlets"])
+    assert second["min_load_kg"] == 90
+    assert b'href="/pool?pool=2"' in client.get("/analytics?pool=2").data
+    assert client.get("/pool?pool=3").status_code == 404
+    assert len(offline_provider) == registered_checks
+    assert b"No sample collection scenario" in other.get("/pool?waste_type=coffee_grounds").data
+    assert len(offline_provider) > registered_checks
