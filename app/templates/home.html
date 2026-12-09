@@ -6,7 +6,11 @@
 <nav class="site-nav" aria-label="Main navigation">
     <a class="nav-link" href="#how-it-works">How it works <span aria-hidden="true">↘</span></a>
     {% if session.get('sid') %}
+    {% if demo_active %}
+    <a class="nav-link" href="{{ url_for('auth.demo') }}">Demo session</a>
+    {% else %}
     <a class="nav-link" href="{{ url_for('auth.account') }}">My account</a>
+    {% endif %}
     {% include "auth/_logout.html" %}
     {% else %}
     <a class="nav-link" href="{{ url_for('auth.login') }}">Log in</a>
@@ -21,7 +25,12 @@
         <p class="eyebrow">Hackrift 2026 proof of concept</p>
         <h1 id="hero-title">Find a recycler for your business waste</h1>
         <p class="hero-intro">WasteMatch is designed to help Singapore’s food and beverage businesses identify recyclable waste, find suitable recyclers and share collections with nearby businesses.</p>
-        <a class="button" href="#how-it-works">Explore Snap, Match and Pool <span aria-hidden="true">↓</span></a>
+        <div class="hero-actions">
+            {% if config.SECRET_KEY and not session.get('sid') %}
+            {% include "auth/_try_demo.html" %}
+            {% endif %}
+            <a class="button button-secondary" href="#how-it-works">Explore Snap, Match and Pool <span aria-hidden="true">↓</span></a>
+        </div>
     </div>
     <img class="hero-photo" src="{{ url_for('static', filename='images/kitchen-produce.jpg') }}"
          width="1448" height="1086" alt="A kitchen worker sorting bok choy, carrots, radishes and limes into a wooden crate">

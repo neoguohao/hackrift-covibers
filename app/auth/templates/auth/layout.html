@@ -20,6 +20,7 @@
         </form>
 
         <p class="auth-alternate">{% block alternate %}{% endblock %}</p>
+        {% block demo_access %}{% endblock %}
     </div>
     <img class="auth-photo" src="{{ url_for('static', filename='images/kitchen-produce.jpg') }}"
          width="1448" height="1086" alt="" loading="lazy">

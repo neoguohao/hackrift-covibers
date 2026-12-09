@@ -11,7 +11,7 @@ from flask import (
 from supabase_auth.errors import AuthApiError, AuthError, AuthWeakPasswordError
 
 from ..supabase_client import get_supabase
-from .session_store import access_token, end_session, start_session
+from .session_store import access_token, end_session, is_demo_session, start_demo_session, start_session
 
 auth = Blueprint("auth", __name__, template_folder="templates",
                  static_folder="static", static_url_path="/auth-assets")
@@ -155,8 +155,27 @@ def account():
     return render_template("auth/account.html", user=g.user)
 
 
+@auth.get("/demo")
+def demo():
+    if not is_demo_session():
+        return redirect(url_for("pages.home"))
+    return render_template("auth/demo.html")
+
+
+@auth.post("/demo")
+def start_demo():
+    if access_token():
+        return redirect(url_for("auth.account"), 303)
+    if not is_demo_session():
+        start_demo_session()
+    return redirect(url_for("auth.demo"), 303)
+
+
 @auth.post("/logout")
 def logout():
+    if is_demo_session():
+        end_session()
+        return redirect(url_for("pages.home"), 303)
     token = access_token()
     end_session()
     if token:

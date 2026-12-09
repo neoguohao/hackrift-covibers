@@ -56,7 +56,7 @@ def test_auth_form_displays_labelled_fields_and_csrf_protection(
             assert f'aria-controls="{field_id}"' in html
 
 
-@pytest.mark.parametrize("path", ["/login", "/register", "/logout"])
+@pytest.mark.parametrize("path", ["/login", "/register", "/logout", "/demo"])
 def test_auth_routes_reject_posts_without_csrf(client: FlaskClient, path: str) -> None:
     assert client.post(path).status_code == 400
 

@@ -1,12 +1,14 @@
 import json
 import re
 import time
+from types import SimpleNamespace
 
 import httpx
 import pytest
 from flask import g
 
 from app import create_app, supabase_client
+from app.auth import session_store
 
 USER = {
     "id": "offline-id", "email": "person@example.test", "aud": "authenticated",
@@ -201,4 +203,100 @@ def test_outage_denies_access_and_logout_still_revokes_local_session(client, pro
     result = client.post("/logout", data={"csrf_token": logout_token}, follow_redirects=True)
     assert b"logged out here" in result.data
     client.set_cookie("session", cookie)
+    assert client.get("/account").location == "/login"
+
+
+def enter_demo(client, entry="/"):
+    response = client.post("/demo", data={"csrf_token": csrf(client, entry)})
+    assert (response.status_code, response.location) == (303, "/demo")
+
+
+@pytest.mark.parametrize("entry", ["/", "/login"])
+def test_try_demo_starts_restricted_guest_session(client, provider, entry):
+    response = client.get(entry)
+    assert b'<form method="post" action="/demo">' in response.data
+    assert b"Try Demo" in response.data
+    assert response.headers["Cache-Control"] == "no-store"
+    assert client.get("/demo").location == "/"
+    with client.session_transaction() as state:
+        assert "sid" not in state
+
+    enter_demo(client, entry)
+    with client.session_transaction() as state:
+        assert set(state) == {"sid"}
+    page = client.get("/demo")
+    assert page.status_code == 200
+    assert b'<h1 id="demo-title">Demo session</h1>' in page.data
+    assert b"Demo session" in client.get("/").data
+    assert client.get("/account").location == "/login"
+    assert provider[1] == []
+
+
+def test_separate_demo_sessions_and_logout(client, provider):
+    other = client.application.test_client()
+    enter_demo(client)
+    enter_demo(other)
+    cookie = client.get_cookie("session").value
+    assert other.get_cookie("session").value != cookie
+    token = csrf(client, "/demo")
+    assert client.post("/logout", data={"csrf_token": csrf(other, "/demo")}).status_code == 400
+    assert client.get("/demo").status_code == 200
+    result = client.post("/logout", data={"csrf_token": token})
+    assert (result.status_code, result.location) == (303, "/")
+    assert b"Try Demo" in client.get("/").data
+    client.set_cookie("session", cookie)
+    assert client.get("/demo").location == "/"
+    assert other.get("/demo").status_code == 200
+    assert provider[1] == []
+
+
+def test_demo_entry_rejects_csrf_from_another_browser(client, provider):
+    other = client.application.test_client()
+    assert client.post("/demo", data={"csrf_token": csrf(other, "/")}).status_code == 400
+    assert client.get("/demo").location == "/"
+    assert provider[1] == []
+
+
+def test_demo_session_expires_without_access_to_account(client, provider, monkeypatch):
+    now = int(time.time())
+    clock = SimpleNamespace(time=lambda: now)
+    monkeypatch.setattr(session_store, "time", clock)
+    enter_demo(client)
+    now += 3599
+    assert client.get("/demo").status_code == 200
+    now += 1
+    assert client.get("/demo").location == "/"
+    assert client.get("/account").location == "/login"
+    assert b"Try Demo" in client.get("/").data
+    assert provider[1] == []
+
+
+def test_demo_and_registered_sessions_cannot_replace_each_other(client, provider):
+    guest = client.application.test_client()
+    pending, requests = provider
+    pending.extend([("token", 200, tokens()), ("user", 200, USER)])
+    assert submit(client, "/login").location == "/account"
+    with client.session_transaction() as state:
+        registered_handle = state["sid"]
+    enter_demo(guest)
+    assert guest.get("/account").location == "/login"
+    assert b"person@example.test" not in guest.get("/demo").data
+    assert client.get("/demo").location == "/"
+    result = client.post("/demo", data={"csrf_token": csrf(client, "/")})
+    assert result.location == "/account"
+    with client.session_transaction() as state:
+        assert state["sid"] == registered_handle
+    assert b"person@example.test" in client.get("/account").data
+    assert guest.get("/demo").status_code == 200
+    assert [request.url.path.rsplit("/", 1)[-1] for request in requests] == ["token", "user"]
+
+
+def test_login_from_demo_replaces_the_guest_session(client, provider):
+    enter_demo(client)
+    demo_cookie = client.get_cookie("session").value
+    provider[0].extend([("token", 200, tokens()), ("user", 200, USER)])
+    assert submit(client, "/login").location == "/account"
+    assert b"person@example.test" in client.get("/account").data
+    client.set_cookie("session", demo_cookie)
+    assert client.get("/demo").location == "/"
     assert client.get("/account").location == "/login"

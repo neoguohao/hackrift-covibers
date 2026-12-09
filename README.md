@@ -18,6 +18,12 @@ Gunicorn is installed on Linux for deployment. On Windows, pip skips it and the 
 
 Use **Log in** or **Sign up** on the landing page. Successful login opens **My account**, which shows the identity verified by Supabase and a **Log out** button.
 
+## Try the demo
+
+Choose **Try Demo** on the home or login page to start a guest session. The demo preview links to the Snap, Match and Pool overview. Choose **Log out** to return to the public home page. Demo access uses the existing `FLASK_SECRET_KEY` and needs no Supabase account, additional environment variables or database setup.
+
+Demo sessions expire one hour after creation. Each has its own opaque handle in the existing server-side session store and carries no Supabase token. Demo entry and logout are CSRF-protected POST requests. Registered account routes still require a Supabase-verified identity. The app can use the server-side `is_demo_session()` check in future demo routes to select fixture data and keep guest access separate from registered users' data.
+
 ## Configure photo recognition
 
 The recognition service is available to Python callers as `app.wastematch.ai.analyse_photo(image_bytes, mime_type="image/jpeg")` inside a Flask application context. Snap has no upload page yet. Set these values in the local `.env` or in Render's Environment settings. Process settings take precedence.

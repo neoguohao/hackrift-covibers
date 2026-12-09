@@ -41,7 +41,9 @@ def test_loads_local_configuration_and_prefers_process_environment(
 def test_missing_configuration_leaves_public_pages_available() -> None:
     app = create_app()
 
-    assert app.test_client().get("/").status_code == 200
+    home = app.test_client().get("/")
+    assert home.status_code == 200
+    assert b"Try Demo" not in home.data
     result = app.test_cli_runner().invoke(args=["check-supabase"])
     assert result.exit_code == 1
     assert "Set SUPABASE_URL" in result.output

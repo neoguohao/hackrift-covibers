@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Demo session | WasteMatch{% endblock %}
+{% block extra_head %}
+    <link rel="stylesheet" href="{{ url_for('auth.static', filename='auth.css') }}">
+{% endblock %}
+{% block content %}
+<section class="container auth-layout" aria-labelledby="demo-title">
+    <div class="auth-panel">
+        <h1 id="demo-title">Demo session</h1>
+        <p>You’re using WasteMatch as a guest. This session gives you access to the demo preview.</p>
+        <div class="demo-actions">
+            <a class="button button-secondary" href="{{ url_for('pages.home', _anchor='how-it-works') }}">Explore Snap, Match and Pool</a>
+            {% include "auth/_logout.html" %}
+        </div>
+    </div>
+</section>
+{% endblock %}
