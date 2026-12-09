@@ -40,7 +40,7 @@ The source fixtures, assumptions, scripts and five impact tests come from Divya'
 ### Keep the two scenarios independent
 
 - **Website walkthrough** uses the existing 12 kg coffee-grounds sample, a 10 kg demonstration minimum and the S$85 simulated pickup fee. The fee comes from D's recycler data and the minimum is scoped to the walkthrough. Analytics shows potential diversion and illustrative costs.
-- **Weekly simulation** uses D's 25 fictional outlets and two weeks of logs from 23 November to 6 December 2026. It uses the category-specific terms in the CSV, including A1 Environment's original 90 kg coffee-grounds minimum and S$85 fee. Keep its quantities and costs separate from the walkthrough and session uploads. The weekly figures are simulated and remain outside the website.
+- **Weekly simulation** uses D's 25 fictional outlets and two weeks of logs from 23 November to 6 December 2026. It uses the category-specific terms in the CSV, including A1 Environment's original 90 kg coffee-grounds minimum and S$85 fee. Keep its quantities and costs separate from the walkthrough and session uploads. The Weekly Impact page shows these simulated figures independently of personal contributions and bookings.
 
 In a temporary copy, run `python scripts/make_data.py` and `python scripts/simulate.py` to regenerate source fixtures and optional presentation outputs. The script explicitly calls Wenzhuo’s grouping for each ISO week. Both separate and shared bookings select the lowest valid collection minimum, with company name breaking ties. Divya’s reference grouping is retained for historical comparison.
 
@@ -50,7 +50,7 @@ Call `impact_summary` separately for each period. Supply the recycler, waste cat
 
 Weekly pools also require `outlet_kg` keyed by stable outlet ID. Each weight must equal that outlet's entire clean contribution for the category and week. The sum must equal the pool total. Only the website walkthrough supplies a local minimum override via the terms argument.
 
-The weekly export distinguishes all attempted standalone bookings, independently qualifying loads, participants in qualifying pools and potential pooled pickups. Both cost scenarios use those same qualifying participants. D's confirmation of the hypothetical separate-fee baseline is pending. See [the simulation assumptions](../app/data/ASSUMPTIONS.md).
+The weekly export distinguishes all attempted standalone bookings, independently qualifying loads, participants in qualifying pools and potential pooled pickups. Both weekly cost scenarios use the same qualifying pooled participants (23 in Week 49). Separate collection assumes one hypothetical full fee per qualifying participant. Pooled collection uses one fee per qualifying shared pickup, split proportionally by weight. Divya confirmed this baseline in [PR #10](https://github.com/neoguohao/hackrift-covibers/pull/10). See [the simulation assumptions](../app/data/ASSUMPTIONS.md).
 
 ## Feature integration
 

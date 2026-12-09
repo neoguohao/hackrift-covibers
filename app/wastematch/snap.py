@@ -414,9 +414,11 @@ def _collection_view(draft, context, demo):
             "outlet": outlet, "extra_kg": draft.weight_kg, "before": before,
             "existing_kg": float(Decimal(str(outlet["kg"])) - Decimal(str(draft.weight_kg))),
         }
+    show_contribution = (associated_pool == selection["pool"] and before is not None
+                         and not adjusted and mode != "dataset")
     return {"scenario": scenario, "walkthrough": False, "groups": groups, "period": period,
             "selection": selection, "associated_pool": associated_pool, "associated": associated,
-            "contribution_offer": contribution if before is not None and not adjusted and mode != "dataset" else None,
+            "contribution_offer": contribution if show_contribution else None,
             "adjusted": adjusted, "personal": personal}
 
 

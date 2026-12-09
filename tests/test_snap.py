@@ -874,6 +874,7 @@ def test_associated_pool_defaults_to_membership_but_keeps_other_pools(client):
     seed_recognition(client, "fruit_veg")
     page = client.get("/pool")
     assert b"has no matching pool" in page.data and b"7.1 kg" in page.data
+    assert b"Apply simulated contribution" not in page.data
     assert client.post("/outlet", data={"csrf_token": csrf(client, "/outlet"), "outlet_id": "O20"}).status_code == 303
     page = client.get("/pool")
     assert map_data(page)["total_kg"] == 72.9 and b"viewing its sample pool" in page.data
@@ -890,6 +891,32 @@ def contribution_form(client):
         "csrf_token": csrf(client, "/pool"),
         "contribution": re.search(rb'name="contribution" value="([^"]+)"', page.data)[1].decode(),
     }
+
+
+def test_contribution_action_only_appears_on_the_associated_pool(client):
+    register_session(client)
+    seed_recognition(client, "coffee_grounds", weight=10)
+    assert select_outlet(client, "O08").status_code == 303
+
+    other = client.get("/pool?pool=1")
+    assert map_data(other)["total_kg"] == 128.1
+    assert b"Apply simulated contribution" not in other.data
+    assert b"Your outlet is not part of this pool." in other.data
+    link = re.search(rb'href="([^"]+)">View its sample pool</a>', other.data)[1].decode()
+    associated = client.get(link)
+    assert map_data(associated)["total_kg"] == 93.1
+    assert b"Apply simulated contribution" in associated.data
+    assert b"may change which outlets are grouped together" in associated.data
+
+    form = contribution_form(client)
+    for _ in range(2):
+        response = client.post("/pool/contribution", data=form)
+        assert response.status_code == 303 and response.location == "/pool"
+        updated = client.get(response.location)
+        assert map_data(updated)["total_kg"] == 99.6
+        assert b"Your confirmed 10 kg is included" in updated.data
+        assert b"Apply simulated contribution" not in updated.data
+    assert map_data(client.get("/pool?view=dataset"))["total_kg"] == 93.1
 
 
 def tracking_data(page):
@@ -911,6 +938,7 @@ def test_personal_collection_books_one_validated_snapshot(client, monkeypatch, o
     base = client.get("/pool")
     assert map_data(base)["total_kg"] == 72.9 and b"7.1 kg" in base.data
     assert b"Your 10 kg for Teck Lim Juice Bar has not been added to this pool." in base.data
+    assert b"may change which outlets are grouped together" in base.data
     assert b"No collection eligibility" not in base.data
     assert b"Book simulated collection" not in base.data
     form = contribution_form(client)

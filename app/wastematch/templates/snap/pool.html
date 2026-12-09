@@ -24,7 +24,7 @@
         <p>Your confirmed {{ "%g" | format(personal.extra_kg) }} kg is included only in this personal simulation. No sample logs were changed.</p>
         {% elif contribution_offer %}
         <p>Your {{ "%g" | format(draft.weight_kg) }} kg for {{ associated.name }} has not been added to this pool.
-            Apply your simulated contribution below to see whether the combined weight meets the collection minimum.</p>
+            Applying your simulated contribution may change which outlets are grouped together and whether the pool meets the collection minimum.</p>
         {% else %}
         <p>Your {{ draft.weight_kg }} kg of {{ category_names[effective_category] | lower }} is separate from this group.
             No collection eligibility has been confirmed for your waste.</p>
@@ -40,7 +40,7 @@
         <p>Associated sample outlet: <strong>{{ associated.name }}</strong>.
             {% if not associated_pool %}This outlet has no matching pool for this waste category.
             {% elif associated_pool == selection.pool %}You’re viewing its sample pool.
-            {% else %}<a href="{{ url_for('snap.pool', **dict(selection, pool=associated_pool)) }}">View its sample pool</a>.
+            {% else %}Your outlet is not part of this pool. <a href="{{ url_for('snap.pool', **dict(selection, pool=associated_pool)) }}">View its sample pool</a>.
             {% endif %}
         </p>
         {% endif %}
