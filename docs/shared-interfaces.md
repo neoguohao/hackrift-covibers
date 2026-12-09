@@ -1,6 +1,6 @@
 # WasteMatch shared feature interfaces
 
-Stage 2C compares `origin/testing` at `72b757b` with `origin/wz-ai` at `50ad7a6`. The WZ branch contains the original Gemini implementation and fixed Match and Pool examples. Testing already integrates that work with validated recognition, source labelling and a mock mode. No separate D branch was visible in the fetched refs. The reachable Git history contains no tracked CSV additions, so CSV filenames, headers, column types, identifiers and joins remain pending.
+**Historical Stage 2C snapshot.** This comparison predates the CSV and simulation integration documented below. Stage 2C compared `origin/testing` at `72b757b` with `origin/wz-ai` at `50ad7a6`. The WZ branch contains the original Gemini implementation and fixed Match and Pool examples. Testing already integrates that work with validated recognition, source labelling and a mock mode. The refs available at that stage did not include D’s CSVs.
 
 ## Function contracts
 
@@ -18,7 +18,7 @@ The agreed waste categories are `coffee_grounds`, `bread`, `okara`, `spent_grain
 
 ### Units and failure states
 
-- Waste quantities use kilograms. Cost totals use Singapore dollars (SGD). The cost basis, allocation, rounding and representation for calculations remain pending.
+- Waste quantities use kilograms. Cost totals use Singapore dollars (SGD). The implemented `cost_split` allocates the shared fee by weight when outlet weights are supplied. It rounds to cents and assigns any rounding remainder to the largest contributor. See the [weekly simulation contract](#weekly-simulation-contract) for the cost baseline confirmed in PR #10.
 - Recognition uses three source labels. `gemini` is a validated genuine result with `ai_ok=True`. `mock` is simulated with `ai_ok=False` and must display **Simulated demo result**. `unavailable` uses `unknown`, `clean_enough=False` and `ai_ok=False`. Show manual-selection guidance and treat cleanliness as undetermined.
 - Invalid photos raise `ValueError`. Handle the validation error at the upload boundary. An invalid photo does not enter any recognition mode or fallback.
 - Match and Pool exclude unsupported categories and recycler/category pairs with ambiguous or invalid terms. Empty datasets yield no groups. Invalid outlet joins, duplicate daily contributions and invalid clean weights raise a validation error. Pool displays an unavailable state for invalid data. Below-minimum groups remain visible with their shortfall.

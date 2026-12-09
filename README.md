@@ -1,10 +1,12 @@
 # WasteMatch
 
-See the [shared feature interfaces](docs/shared-interfaces.md) for output shapes, team responsibilities and Stage 2D integration requirements.
+See the [shared feature interfaces](docs/shared-interfaces.md) for output shapes, team responsibilities and integration conventions.
 
-WasteMatch is a Hackrift 2026 proof of concept for Singapore’s food and beverage businesses. The landing page previews Snap for simulated AI-assisted waste identification, Match for finding recyclers by waste category and Pool for sharing collection with nearby businesses. The planned demo uses sample data and requires no external AI API.
+WasteMatch is a Hackrift 2026 proof of concept for Singapore’s food and beverage businesses. The landing page previews Snap for simulated AI-assisted waste identification, Match for finding recyclers by waste category and Pool for sharing collection with nearby businesses. The available guest demo uses bundled sample data and simulated recognition without an external AI API.
 
 ## Run locally
+
+The public landing page runs without environment configuration. To use the guest demo, copy `.env.example` to `.env` and set `FLASK_SECRET_KEY` to a securely generated random value. For signup, login and other registered-user features, also set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as described in [Configure Supabase](#configure-supabase). Keep `.env` local.
 
 In PowerShell, run these commands from the project folder with Python 3.11 or newer.
 
@@ -74,7 +76,7 @@ Snap, Match, Pool and Analytics verify registered or demo access server-side. Sn
 
 Use **Sample outlet** to associate the current session with a fictional outlet. Guests start with Teck Lim Juice Bar (O20) and can change it. Pool opens the associated outlet’s group when that outlet participates in the selected category, and lists other compatible groups. The association is temporary and does not verify ownership or add submitted waste to sample quantities.
 
-From Match, choose **Explore collection pools** for any of the six food waste categories. Pool groups clean contributions from fictional outlets in the latest seven days of the bundled logs. Choose a group to see its participating outlets, individual weights, minimum, remaining weight and illustrative fee shares. The weight submitted in Snap stays separate. Coffee grounds also offers a **View 12 kg walkthrough** link to the original three-outlet example.
+From Match, choose **Explore collection pools** for any of the six food waste categories. Pool groups clean contributions from fictional outlets in the latest seven days of the bundled logs. Choose a group to see its participating outlets, individual weights, minimum, remaining weight and illustrative fee shares. The weight submitted in Snap stays separate until you apply an eligible simulated contribution. Coffee grounds also offers a **View 12 kg walkthrough** link to the original three-outlet example.
 
 Pool uses pinned Leaflet assets from jsDelivr and interactive OpenStreetMap tiles. If either is unavailable, the page still shows the participating outlets, neighbourhoods, quantities, pool area and sample readiness. The recycler collects waste from each participating outlet in one shared trip. The pool's latitude and longitude mark its geographical centre for display. Pool does not request device location. The browser sends the site origin for tile requests and uses its normal HTTP cache. See the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/) before expanding beyond demo traffic.
 
@@ -90,7 +92,7 @@ Pinned Chart.js renders the cost comparison and outlet quantities. The same figu
 
 ## Simulate a personal contribution
 
-Select a fictional outlet under **Sample outlet**, submit a clean photo and quantity in Snap, then open Pool from Match. Use **Apply simulated contribution** to add that weight to the existing sample pool. Guests can use the bundled produce photo with the default Teck Lim Juice Bar outlet. A manual category that differs from recognition, an outage classification, and contaminated results remain exploratory.
+Select a fictional outlet under **Sample outlet**, submit a clean photo and quantity in Snap, then open Pool from Match. In your associated pool, use **Apply simulated contribution** when the action is available. Confirmation applies the weight to your associated outlet in the personal simulation. This can regroup outlets and change whether the group meets the collection minimum. Weekly totals remain independent. Guests can use the bundled produce photo with the default Teck Lim Juice Bar outlet. A manual category that differs from recognition, an outage classification, and contaminated results remain exploratory.
 
 Confirm a simulated booking once the pool meets the minimum. Tracking and **View booked impact** use the booked quantities and fee shares. Replacing the photo, changing the category or quantity, or switching outlets requires a new confirmation. Personal simulations and bookings stay outside the weekly benchmark.
 
@@ -151,7 +153,7 @@ This store supports a single Render instance with multiple workers. A redeploy o
 .\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider
 ```
 
-Once the dependencies are installed, the tests use Flask's in-process client and mocked Supabase responses. They run offline with sample configuration.
+Once the dependencies are installed, the tests use Flask's in-process client, sample configuration and mocked provider responses. The command above runs ordinary Pytest. Release verification runs the suite with external sockets explicitly blocked as a separate check.
 
 ## Deploy to Render
 
