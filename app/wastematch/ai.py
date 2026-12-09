@@ -30,12 +30,15 @@ SEND_EDGE = 1600
 SEND_QUALITY = 85
 SEND_MIME = "image/jpeg"
 # Patience with Gemini: Google is sometimes briefly busy (503) or slow. Up to 3 tries,
-# taking turns between the models, 12 s each, 25 s in total (under gunicorn's 30 s
-# worker limit), with a 1 s pause between tries. Busy replies come back fast, so all
-# 3 tries usually fit; when Google is merely slow, 2 long tries fit.
+# taking turns between the models, 11 s each, with a 1 s pause between tries.
+# PROVIDER_SECONDS is a hard cap on the whole of analyse_photo (photo preparation
+# included): the clock starts before the photo is prepared, and a try only starts
+# if a full try still fits. Busy replies come back fast, so all 3 tries usually fit;
+# if Google is just slow, 2 full tries fit (11 + 1 + 11 = 23 s, plus preparation).
+# 24 s leaves room under gunicorn's 30 s worker timeout for the rest of the request.
 MAX_ATTEMPTS = 3
-PROVIDER_SECONDS = 25
-REQUEST_SECONDS = 12
+PROVIDER_SECONDS = 24
+REQUEST_SECONDS = 11
 RETRY_DELAY = 1.0
 BUSY_CODES = (408, 429, 500, 502, 503, 504)
 DEMO_FILE = Path(__file__).with_name("demo_answers.json")

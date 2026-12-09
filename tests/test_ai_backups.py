@@ -1,6 +1,7 @@
 """Backup models, saved demo answers (owner: wz)."""
 
 import json
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -182,3 +183,21 @@ def test_patience_fits_under_server_worker_timeout():
     # gunicorn kills a request after 30 s by default; leave room for photo preparation.
     assert ai.MAX_ATTEMPTS == 3
     assert 10 <= ai.REQUEST_SECONDS < ai.PROVIDER_SECONDS <= 25
+
+
+def test_overall_deadline_caps_every_try_together(config, wire, monkeypatch):
+    # Google never answers. Scaled-down clock: 2 full tries fit, a 3rd must not start,
+    # and the whole call ends by the overall deadline.
+    monkeypatch.setattr(ai, "REQUEST_SECONDS", 0.4)
+    monkeypatch.setattr(ai, "PROVIDER_SECONDS", 1.0)
+    monkeypatch.setattr(ai, "RETRY_DELAY", 0.1)
+    wire[0].extend(["slow", "slow"])
+    start = time.monotonic()
+    assert ai.analyse_photo(photo())["source"] == "unavailable"
+    assert time.monotonic() - start < ai.PROVIDER_SECONDS + 0.2
+    assert len(wire[1]) == 2
+
+
+def test_real_settings_allow_two_slow_tries_within_the_cap():
+    two_slow_tries = ai.REQUEST_SECONDS + ai.RETRY_DELAY + ai.REQUEST_SECONDS
+    assert two_slow_tries + 0.5 <= ai.PROVIDER_SECONDS  # 0.5 s for photo preparation
