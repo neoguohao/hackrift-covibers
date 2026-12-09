@@ -32,7 +32,9 @@ Open **Snap** from **My Account** or the demo page. Registered users can upload 
 
 The sample always uses simulated recognition. Registered uploads follow the configured recognition mode. Genuine recognition sends the photo to Google Gemini. Snap accepts at most 5 MiB of image data and allows an additional 64 KiB for the multipart form. The authentication request limit stays at 64 KiB.
 
-The confirmation shows whether the photo was analysed, simulated, or unavailable. Snap keeps only the latest weight and recognition result in the existing server-side SQLite session database. This draft is available only to the active session, expires with it and is deleted on logout. Uploaded photos are processed for the request and discarded. The full result, manual category selection and retake workflow are planned for Stage 2E.
+After analysis, Snap opens the **Recognition results** page. Check the source, reported contaminants, assessment and recommendation. Inspect the waste before relying on the assessment. Use **Save category** to record a manual category alongside the original recognition. Use **Retake or replace photo** to return to Snap and select a fresh upload or the sample. A successful replacement clears the previous manual selection.
+
+Snap keeps only the latest draft in the existing server-side SQLite session database. It is available only to the active session, expires with it and is deleted on logout. Uploaded photos are processed for the request and discarded. Refreshing the results page reads the saved draft without submitting another analysis.
 
 ## Configure photo recognition
 
@@ -52,7 +54,7 @@ Every result contains `waste_type`, `contaminants`, `clean_enough`, `tip`, `ai_o
 
 The current labels cover coffee grounds, bread, okara, spent grain, fruit and vegetables, mixed cooked food and a single non-food category. The team should agree on recyclable material categories before using these labels for matching. `match_recyclers` and `build_pools` are inherited stubs with fixed example data.
 
-Snap verifies registered users with `login_required`, checks demo sessions server-side and applies CSRF protection to submissions. Stage 2E can use `get_snap_draft()` after the same access checks to retrieve the weight and result for the current session. Handle missing or expired drafts and preserve the `source` label. A retake will require a new photo selection.
+Snap verifies registered users with `login_required`, checks demo sessions server-side and applies CSRF protection to submissions and category changes. A future Match route can use `get_snap_draft()` after the same access checks. Use the manual category when present, otherwise use an available recognised category. If the category is unknown, ask the user to choose one. Preserve the source and original assessment. Keep demo guests on fixture data.
 
 ## Configure Supabase
 

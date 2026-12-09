@@ -25,6 +25,7 @@ _SESSION_SECONDS = 3600
 class SnapDraft:
     weight_kg: float
     recognition: RecognitionResult
+    manual_category: str | None = None
 
 
 def _cipher() -> Fernet:
@@ -82,7 +83,24 @@ def get_snap_draft() -> SnapDraft | None:
             "ON snap_drafts.session_id = sessions.id WHERE sessions.id = ? AND expires > ?",
             (_digest(session["sid"]), int(time.time())),
         ).fetchone()
-    return SnapDraft(row[0], json.loads(row[1])) if row else None
+    if not row:
+        return None
+    recognition = json.loads(row[1])
+    manual_category = recognition.pop("manual_category", None)
+    return SnapDraft(row[0], recognition, manual_category)
+
+
+def select_snap_category(category: str) -> bool:
+    """Update only the manual selection for an active session's draft."""
+    if "sid" not in session:
+        return False
+    with _snap_database() as db:
+        cursor = db.execute(
+            "UPDATE snap_drafts SET recognition = json_set(recognition, '$.manual_category', ?) "
+            "WHERE session_id IN (SELECT id FROM sessions WHERE id = ? AND expires > ?)",
+            (category, _digest(session["sid"]), int(time.time())),
+        )
+        return cursor.rowcount == 1
 
 
 def _digest(handle: str) -> str:

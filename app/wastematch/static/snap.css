@@ -51,7 +51,8 @@
     font-weight: 650;
 }
 
-.snap-field input {
+.snap-field input,
+.snap-field select {
     width: 100%;
     min-width: 0;
     padding: 0.55rem 0.75rem;
@@ -60,6 +61,28 @@
     background: white;
     color: var(--ink);
     font: inherit;
+}
+
+.snap-result-details {
+    overflow-wrap: anywhere;
+}
+
+.snap-result-details dt {
+    margin-top: 0.75rem;
+    font-weight: 650;
+}
+
+.snap-result-details dd,
+.snap-result-details ul {
+    margin: 0;
+}
+
+.snap-result-details ul {
+    padding-inline-start: 1.25rem;
+}
+
+.snap-result-action {
+    margin-top: 1rem;
 }
 
 .snap-help {

@@ -14,20 +14,12 @@
         <p>Log the weight of your waste and analyse a photo.</p>
         {% if error %}
         <p class="snap-notice snap-error" role="alert">{{ error }}</p>
-        {% elif draft %}
-        <div class="snap-notice" role="status">
-            <strong>{% if draft.recognition.source == "mock" %}Simulated demo result{% elif draft.recognition.source == "unavailable" %}Recognition unavailable{% else %}Photo analysed{% endif %}</strong>
-            <p>Saved {{ draft.weight_kg }} kg for this session.</p>
-            {% if draft.recognition.source == "unavailable" %}
-            <p>Keep your weight entry and choose the waste category manually when the results page is available.</p>
-            {% endif %}
-        </div>
         {% endif %}
         <form class="snap-form" method="post" action="{{ url_for('snap.index') }}" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             {% if demo %}
-            <input type="hidden" name="photo_source" value="sample">
             <p class="snap-help">Guest sessions use the bundled sample photo and simulated recognition.</p>
+            <label><input type="checkbox" name="photo_source" value="sample" required> Use sample photo</label>
             {% else %}
             <fieldset class="snap-source">
                 <legend>Photo source</legend>

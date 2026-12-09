@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Recognition results | WasteMatch{% endblock %}
+{% block extra_head %}
+    <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
+{% endblock %}
+
+{% block content %}
+<section class="container snap-layout" aria-labelledby="results-title">
+    <div class="snap-panel">
+        <h1 id="results-title">Recognition results</h1>
+        {% if draft %}
+        <p class="snap-notice">
+            {% if source == "gemini" %}Gemini recognition
+            {% elif source == "mock" %}Simulated demo result
+            {% else %}Recognition unavailable{% endif %}
+        </p>
+        <dl class="snap-result-details">
+            <dt>Recognised category</dt>
+            <dd>{{ draft.recognition.waste_type | replace("_", " ") | capitalize if source != "unavailable" else "Unknown" }}</dd>
+            <dt>Waste weight</dt>
+            <dd>{{ draft.weight_kg }} kg</dd>
+            <dt>Reported contaminants</dt>
+            <dd>
+                {% if source == "unavailable" %}Undetermined
+                {% elif draft.recognition.contaminants %}
+                <ul>{% for item in draft.recognition.contaminants %}<li>{{ item }}</li>{% endfor %}</ul>
+                {% else %}None reported{% endif %}
+            </dd>
+            <dt>Cleanliness assessment</dt>
+            <dd>
+                {% if source == "unavailable" %}Undetermined
+                {% elif draft.recognition.contaminants %}Potential contamination detected
+                {% elif draft.recognition.clean_enough %}No contamination indicated
+                {% else %}Needs inspection{% endif %}
+            </dd>
+            <dt>Recommendation</dt>
+            <dd>{{ draft.recognition.tip if source != "unavailable" else "Inspect the waste and choose a category manually." }}</dd>
+        </dl>
+        <p class="snap-help">Inspect the waste before relying on this assessment.</p>
+        {% else %}
+        <p>There’s no result in this session. Analyse a photo in Snap to see a result here.</p>
+        {% endif %}
+        <a class="button button-secondary snap-result-action" href="{{ url_for('snap.index') }}">{{ "Retake or replace photo" if draft else "Go to Snap" }}</a>
+    </div>
+    {% if draft %}
+    <div class="snap-panel">
+        <h2>Manual category</h2>
+        <p>A manual choice records your category separately. It leaves the recognition and cleanliness assessment intact.</p>
+        {% if draft.manual_category %}
+        <p role="status">Selected manually: <strong>{{ draft.manual_category | replace("_", " ") | capitalize }}</strong></p>
+        {% endif %}
+        {% if error %}
+        <p class="snap-notice snap-error" role="alert">{{ error }}</p>
+        {% endif %}
+        <form class="snap-form" method="post" action="{{ url_for('snap.results') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="snap-field">
+                <label for="category">Waste category</label>
+                <select id="category" name="category" required>
+                    <option value="">Choose a category</option>
+                    {% for category in categories %}
+                    <option value="{{ category }}" {% if category == draft.manual_category %}selected{% endif %}>{{ category | replace("_", " ") | capitalize }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <button class="button" type="submit">Save category</button>
+        </form>
+        <p class="snap-help snap-result-action">Recycler matching is still in development.</p>
+    </div>
+    {% endif %}
+</section>
+{% endblock %}

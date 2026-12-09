@@ -1,5 +1,6 @@
 """Snap form, recognition submission and session-scoped draft."""
 
+from functools import wraps
 import math
 from pathlib import Path
 
@@ -7,8 +8,11 @@ from flask import Blueprint, current_app, redirect, render_template, request, ur
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from ..auth import login_required, protect_auth_response, protect_forms
-from ..auth.session_store import SnapDraft, get_snap_draft, is_demo_session, save_snap_draft
+from ..auth.session_store import (
+    SnapDraft, get_snap_draft, is_demo_session, save_snap_draft, select_snap_category,
+)
 from . import ai
+from .contracts import WASTE_TYPES
 
 snap = Blueprint("snap", __name__, template_folder="templates", static_folder="static",
                  static_url_path="/snap-assets")
@@ -19,21 +23,23 @@ MAX_REQUEST_BYTES = ai.MAX_IMAGE_BYTES + 64 * 1024
 snap.after_request(protect_auth_response)
 
 
+def _snap_access(view):
+    registered = login_required(view)
+
+    @wraps(view)
+    def protected():
+        if is_demo_session():
+            return view(demo=True)
+        return registered(demo=False)
+
+    return protected
+
+
 @snap.route("/snap", methods=["GET", "POST"])
-def index():
-    if is_demo_session():
-        return _form(demo=True)
-    return _registered_form()
-
-
-@login_required
-def _registered_form():
-    return _form(demo=False)
-
-
-def _form(demo: bool):
+@_snap_access
+def index(demo: bool):
     if request.method != "POST":
-        return _render(demo, draft=get_snap_draft())
+        return _render(demo)
 
     request.max_content_length = MAX_REQUEST_BYTES
     protect_forms()
@@ -48,7 +54,44 @@ def _form(demo: bool):
 
     if not save_snap_draft(SnapDraft(weight, result)):
         return redirect(url_for("auth.login"), 303)
-    return redirect(url_for("snap.index"), 303)
+    return redirect(url_for("snap.results"), 303)
+
+
+@snap.route("/snap/results", methods=["GET", "POST"])
+@_snap_access
+def results(demo: bool):
+    if request.method == "POST":
+        protect_forms()
+    draft = get_snap_draft()
+    if draft is None:
+        return render_template("snap/results.html", draft=None)
+    if request.method == "POST":
+        category = request.form.get("category")
+        if category not in WASTE_TYPES:
+            return _render_results(draft, error="Choose one of the listed waste categories."), 400
+        select_snap_category(category)
+        return redirect(url_for("snap.results"), 303)
+    return _render_results(draft)
+
+
+def _render_results(draft: SnapDraft, *, error=None):
+    recognition = draft.recognition
+    contaminants = recognition.get("contaminants")
+    tip = recognition.get("tip")
+    source = recognition.get("source")
+    complete = (
+        (source == "gemini" and recognition.get("ai_ok") is True
+         or source == "mock" and recognition.get("ai_ok") is False)
+        and recognition.get("waste_type") in WASTE_TYPES
+        and isinstance(contaminants, list)
+        and all(isinstance(item, str) and item.strip() for item in contaminants)
+        and isinstance(tip, str) and bool(tip.strip())
+        and type(recognition.get("clean_enough")) is bool
+    )
+    return render_template(
+        "snap/results.html", draft=draft, categories=WASTE_TYPES, error=error,
+        source=source if complete else "unavailable",
+    )
 
 
 def _weight_kg(text: str) -> float:
@@ -76,11 +119,13 @@ def _image_bytes(source: str, demo: bool) -> bytes:
 
 @snap.errorhandler(RequestEntityTooLarge)
 def _upload_too_large(_error):
+    if request.endpoint == "snap.results":
+        return "The category form is too large.", 413
     return _render(is_demo_session(), error="Upload a photo no larger than 5 MiB."), 413
 
 
-def _render(demo: bool, *, draft=None, error=None, weight_text="", source="upload"):
+def _render(demo: bool, *, error=None, weight_text="", source="upload"):
     return render_template(
-        "snap/index.html", demo=demo, draft=draft, error=error, weight_text=weight_text,
+        "snap/index.html", demo=demo, error=error, weight_text=weight_text,
         source=source, max_weight=MAX_WEIGHT_KG, sample_image=SAMPLE_IMAGE,
     )
