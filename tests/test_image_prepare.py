@@ -125,7 +125,7 @@ def test_demo_fingerprints_use_original_bytes(config, wire, monkeypatch, tmp_pat
     saved.write_text(json.dumps({hashlib.sha256(original).hexdigest(): CLEAN}))
     monkeypatch.setattr(ai, "DEMO_FILE", saved)
     config["RECOGNITION_MODE"] = "auto"
-    wire[0].extend([503, 503])  # Gemini busy: fall back to the saved answer for this photo
+    wire[0].extend([503, 503, 503])  # Gemini busy: fall back to the saved answer for this photo
     result = ai.analyse_photo(original)
     assert (result["source"], result["waste_type"]) == ("mock", CLEAN["waste_type"])
 

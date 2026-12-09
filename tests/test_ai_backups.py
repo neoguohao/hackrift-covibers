@@ -60,9 +60,9 @@ def test_all_models_rejected_is_configuration_error_not_demo(two_models, config,
 def test_saved_answer_used_only_after_all_models_busy_in_auto(two_models, config, saved):
     config["RECOGNITION_MODE"] = "auto"
     pending, calls = two_models
-    pending.extend([429, 503])
+    pending.extend([429, 503, 503])
     result = ai.analyse_photo(photo())
-    assert len(calls) == 2
+    assert len(calls) == 3
     assert result == {**CLEAN, "tip": "Saved demo answer (not live): Recorded tip.",
                       "ai_ok": False, "source": "mock"}
 
@@ -74,7 +74,7 @@ def test_saved_answer_not_used_when_gemini_answers(two_models, config, saved):
 
 
 def test_saved_answer_never_used_in_gemini_or_mock_mode(two_models, config, saved):
-    two_models[0].extend([429, 429])
+    two_models[0].extend([429, 429, 429])
     assert ai.analyse_photo(photo())["source"] == "unavailable"
     config["RECOGNITION_MODE"] = "mock"
     assert ai.analyse_photo(photo())["source"] == "unavailable"
@@ -82,7 +82,7 @@ def test_saved_answer_never_used_in_gemini_or_mock_mode(two_models, config, save
 
 def test_kitchen_fixture_still_works_after_outage(two_models, config, saved):
     config["RECOGNITION_MODE"] = "auto"
-    two_models[0].extend([503, 503])
+    two_models[0].extend([503, 503, 503])
     result = ai.analyse_photo(DEMO)
     assert result["source"] == "mock" and "Simulated" in result["tip"]
 
@@ -101,16 +101,16 @@ def test_provider_deadline_header_is_separate_from_client_timeout(wire):
     pending, calls = wire
     pending.append(CLEAN)
     ai.analyse_photo(photo())
-    assert calls[0].headers["x-server-timeout"] == "10"
+    assert calls[0].headers["x-server-timeout"] == str(ai.REQUEST_SECONDS)
     assert calls[0].extensions["timeout"]["read"] == ai.REQUEST_SECONDS
 
 
 def test_normalises_aliases_preserves_order_and_limits_total_calls(config, wire):
     config["GEMINI_MODELS"] = " models/a , ,a,b,models/b,c"
     assert ai._models(config) == ["a", "b", "c"]
-    wire[0].extend([503, 429])
+    wire[0].extend([503, 429, 503])
     assert ai.analyse_photo(photo())["source"] == "unavailable"
-    assert requested_models(wire[1]) == ["a", "b"]
+    assert requested_models(wire[1]) == ["a", "b", "c"]
 
 
 @pytest.mark.parametrize("value", ["a, bad name", "../model", "https://example.invalid/model"])
@@ -121,7 +121,7 @@ def test_invalid_configuration_stops_before_provider(config, wire, value):
 
 
 @pytest.mark.parametrize("outcomes", [
-    [400], [401], [403], [503, 401], [429, 404], [503, "invalid-json"], [404, 429],
+    [400], [401], [403], [503, 401], [429, 404], [503, "invalid-json"], [404, 429, 503],
 ])
 def test_permanent_or_mixed_failures_never_replay(two_models, config, saved, outcomes):
     config["RECOGNITION_MODE"] = "auto"
@@ -144,3 +144,41 @@ def test_budget_rechecked_after_backoff(two_models, config, monkeypatch):
     two_models[0].append(503)
     assert ai.analyse_photo(DEMO)["source"] == "mock"
     assert requested_models(two_models[1]) == ["first-model"]
+
+
+def test_busy_twice_then_third_try_answers(two_models):
+    pending, calls = two_models
+    pending.extend([503, 503, CLEAN])
+    assert ai.analyse_photo(photo())["source"] == "gemini"
+    assert requested_models(calls) == ["first-model", "backup-model", "first-model"]
+
+
+def test_single_model_gets_three_tries(wire):
+    wire[0].extend([503, 429, CLEAN])
+    assert ai.analyse_photo(photo())["source"] == "gemini"
+    assert len(wire[1]) == 3
+
+
+def test_missing_model_then_busy_backup_is_retried(two_models):
+    pending, calls = two_models
+    pending.extend([404, 503, CLEAN])
+    assert ai.analyse_photo(photo())["source"] == "gemini"
+    assert requested_models(calls) == ["first-model", "backup-model", "backup-model"]
+
+
+def test_pauses_between_tries(two_models, monkeypatch):
+    pauses = []
+
+    async def record(delay):
+        pauses.append(delay)
+
+    monkeypatch.setattr(ai.asyncio, "sleep", record)
+    two_models[0].extend([503, 503, 503])
+    assert ai.analyse_photo(photo())["source"] == "unavailable"
+    assert pauses == [ai.RETRY_DELAY, ai.RETRY_DELAY]
+
+
+def test_patience_fits_under_server_worker_timeout():
+    # gunicorn kills a request after 30 s by default; leave room for photo preparation.
+    assert ai.MAX_ATTEMPTS == 3
+    assert 10 <= ai.REQUEST_SECONDS < ai.PROVIDER_SECONDS <= 25

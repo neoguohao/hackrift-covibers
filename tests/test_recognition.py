@@ -38,6 +38,7 @@ def wire(config, monkeypatch):
     """Exercise the installed Gemini SDK over an in-process HTTP transport."""
     pending, calls = [], []
     config.update(RECOGNITION_MODE="gemini", GEMINI_API_KEY="offline-test-key")
+    monkeypatch.setattr(ai, "RETRY_DELAY", 0.01)  # keep the offline tests fast
 
     async def respond(request):
         calls.append(request)
@@ -132,11 +133,11 @@ def test_configuration_errors_are_not_retried_or_simulated(status, config, wire,
 @pytest.mark.parametrize(("mode", "known", "source"), [
     ("auto", True, "mock"), ("auto", False, "unavailable"), ("gemini", True, "unavailable"),
 ])
-def test_transient_failure_retries_once(mode, known, source, config, wire, caplog):
+def test_transient_failure_is_retried(mode, known, source, config, wire, caplog):
     config["RECOGNITION_MODE"] = mode
-    wire[0].extend([429, httpx.ReadTimeout("private-provider-detail")])
+    wire[0].extend([429, httpx.ReadTimeout("private-provider-detail"), 503])
     result = ai.analyse_photo(DEMO if known else photo())
-    assert len(wire[1]) == 2
+    assert len(wire[1]) == 3
     assert result["source"] == source and not result["ai_ok"]
     assert "private-provider-detail" not in caplog.text
 

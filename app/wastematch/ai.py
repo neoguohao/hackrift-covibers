@@ -29,9 +29,14 @@ MAX_PNG_EDGE = 4096
 SEND_EDGE = 1600
 SEND_QUALITY = 85
 SEND_MIME = "image/jpeg"
-PROVIDER_SECONDS = 8
-REQUEST_SECONDS = 4
-RETRY_DELAY = 0.25
+# Patience with Gemini: Google is sometimes briefly busy (503) or slow. Up to 3 tries,
+# taking turns between the models, 12 s each, 25 s in total (under gunicorn's 30 s
+# worker limit), with a 1 s pause between tries. Busy replies come back fast, so all
+# 3 tries usually fit; when Google is merely slow, 2 long tries fit.
+MAX_ATTEMPTS = 3
+PROVIDER_SECONDS = 25
+REQUEST_SECONDS = 12
+RETRY_DELAY = 1.0
 BUSY_CODES = (408, 429, 500, 502, 503, 504)
 DEMO_FILE = Path(__file__).with_name("demo_answers.json")
 # Exact shipped kitchen-produce.jpg demo fixture.
@@ -187,7 +192,8 @@ def _models(config):
 async def _request_model(key, model, image_bytes, mime):
     options = types.HttpOptions(
         timeout=int(REQUEST_SECONDS * 1000), retry_options=types.HttpRetryOptions(attempts=1),
-        headers={"X-Server-Timeout": "10"},  # Provider-side header, independent of our deadline.
+        # Ask Google to keep working as long as we wait (it refuses anything under 10 s).
+        headers={"X-Server-Timeout": str(max(10, REQUEST_SECONDS))},
         async_client_args={"transport": httpx.AsyncHTTPTransport(retries=0)},
     )
     with genai.Client(api_key=key, vertexai=False, http_options=options) as client:
@@ -203,12 +209,19 @@ async def _request_model(key, model, image_bytes, mime):
 
 
 async def _generate(key, models, image_bytes, mime, deadline):
-    # One backup slot across the whole request. With one model, retry it only on outage.
-    backup = models[1] if len(models) > 1 else models[0]
+    """Try Gemini up to MAX_ATTEMPTS times, taking turns: main, backup, main...
+
+    Busy (429/5xx) or slow answers get a short pause and another try, while time is left.
+    A missing model (404) on the very first try is dropped and the others are used.
+    Any other rejection (bad key, bad request) stops straight away: retrying won't help.
+    """
+    plan = [models[i % len(models)] for i in range(MAX_ATTEMPTS)]
     missing_model = None
+    attempt = 0
     try:
         async with asyncio.timeout(max(0, deadline - time.monotonic())):
-            for attempt, model in enumerate((models[0], backup)):
+            while plan:
+                model = plan.pop(0)
                 remaining = deadline - time.monotonic()
                 if remaining <= 0 or (attempt and remaining < REQUEST_SECONDS):
                     break
@@ -220,16 +233,20 @@ async def _generate(key, models, image_bytes, mime, deadline):
                         break
                     return result
                 except errors.APIError as exc:
-                    if exc.code == 404 and not attempt and backup != model:
+                    others = [m for m in models if m != model]
+                    if exc.code == 404 and not attempt and others:
                         logger.warning("Primary Gemini model unavailable (HTTP 404)")
                         missing_model = exc
+                        plan = [others[i % len(others)] for i in range(MAX_ATTEMPTS - 1)]
+                        attempt += 1
                         continue
                     if exc.code not in BUSY_CODES:
                         raise
                     logger.warning("Gemini transient HTTP status %d", exc.code)
                 except (TimeoutError, httpx.TransportError):
                     logger.warning("Gemini transport unavailable")
-                if not attempt and deadline - time.monotonic() >= REQUEST_SECONDS + RETRY_DELAY:
+                attempt += 1
+                if plan and deadline - time.monotonic() >= REQUEST_SECONDS + RETRY_DELAY:
                     await asyncio.sleep(RETRY_DELAY)
                 else:
                     break
