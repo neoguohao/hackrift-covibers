@@ -318,6 +318,8 @@ def build_pools(outlets, logs, recyclers, radius_km=1.0, window_days=7) -> list[
        within `radius_km` of the seed join, nearest first, until the pool reaches the
        minimum. Repeat until every outlet is in a pool. A big outlet can pool alone.
     `outlets` are outlet IDs (as d's impact.py expects); `outlet_names` are for display.
+    `lat`/`lon` mark the pool area (kg-weighted centre) for the map, not a drop-off point:
+    one shared booking, and the truck collects from each outlet in the pool.
     """
     if not isinstance(window_days, int) or window_days < 1:
         raise ValueError("window_days must be a whole number of days, at least 1")
@@ -379,7 +381,8 @@ def build_pools(outlets, logs, recyclers, radius_km=1.0, window_days=7) -> list[
                 "min_load_kg": minimum,
                 "pickup_fee_sgd": recycler["pickup_fee_sgd"],
                 "ready": total_kg >= minimum,
-                # kg-weighted centre: the pickup point leans towards the bigger outlets
+                # Pool area: kg-weighted centre of the outlets, for the map only. Not a
+                # drop-off point: the truck collects from each outlet on one shared booking.
                 "lat": round(sum(places[o][1] * per_outlet[o] for o in members) / total, 5),
                 "lon": round(sum(places[o][2] * per_outlet[o] for o in members) / total, 5),
             })
