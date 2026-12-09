@@ -310,7 +310,7 @@ def test_recognised_coffee_grounds_has_labelled_sample_match(client):
     assert b'href="/match">Find matching recyclers' in results
     assert b"Category for matching: <strong>Coffee grounds</strong>" in results
     page = client.get("/match")
-    for text in (b"8.5 kg", b"Coffee grounds", b"A1 Environment", b"turns them into new products",
+    for text in (b"8.5 kg", b"Coffee grounds", b"A1 Environment", b"Listed by NEA as accepting coffee grounds.",
                  b"Gemini recognition", b"Demo data only", b"Collection suitability requires",
                  b'href="/pool">Explore collection pools'):
         assert text in page.data
