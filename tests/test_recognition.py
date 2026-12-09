@@ -66,7 +66,7 @@ def test_genuine_results_and_detected_mime(wire, contaminants):
     assert result == {**CLEAN, "contaminants": contaminants, "clean_enough": not contaminants,
                       "ai_ok": True, "source": "gemini"}
     part = json.loads(calls[0].content)["contents"][0]["parts"][0]
-    assert part["inlineData"]["mimeType"] == "image/png"
+    assert part["inlineData"]["mimeType"] == "image/jpeg"  # every photo is re-encoded as JPEG
     assert calls[0].extensions["timeout"]["read"] == ai.REQUEST_SECONDS
 
 
@@ -89,7 +89,7 @@ def test_invalid_uploads_stop_before_recognition(mode, config, monkeypatch):
     config.update(RECOGNITION_MODE=mode, GEMINI_API_KEY="offline-test-key")
     monkeypatch.setattr(ai, "_demo", lambda *_: pytest.fail("Unexpected demo fallback"))
     for invalid in (b"", bytes(ai.MAX_IMAGE_BYTES + 1), b"invalid", photo("GIF"),
-                    photo(size=(4097, 1)), DEMO[:len(DEMO)//2]):
+                    photo(size=(ai.MAX_EDGE + 1, 1)), DEMO[:len(DEMO)//2]):
         with pytest.raises(ValueError):
             ai.analyse_photo(invalid)
     monkeypatch.setattr(ai, "MAX_PIXELS", 100)

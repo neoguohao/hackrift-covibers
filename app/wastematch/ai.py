@@ -13,15 +13,20 @@ from flask import current_app
 from google import genai
 from google.genai import errors, types
 import httpx
-from PIL import Image
+from PIL import Image, ImageOps
 
 from .collection import build_pools
 from .contracts import WASTE_TYPES as AGREED_WASTE_TYPES, RecognitionResult
 
 logger = logging.getLogger(__name__)
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
-MAX_EDGE = 4096
-MAX_PIXELS = 12_000_000
+# Safety limits for absurd files only: normal 12-48 MP phone photos must pass.
+MAX_EDGE = 10_000
+MAX_PIXELS = 50_000_000
+# Every photo is re-encoded to this before it is sent to Gemini.
+SEND_EDGE = 1600
+SEND_QUALITY = 85
+SEND_MIME = "image/jpeg"
 PROVIDER_SECONDS = 8
 REQUEST_SECONDS = 4
 RETRY_DELAY = 0.25
@@ -39,22 +44,40 @@ Reply only in JSON with these keys:
   clean_enough: false if ANY non-food item is visible, otherwise true
   tip: one short, friendly sentence for kitchen staff. If not clean, say exactly what to remove. Don't praise a bin that isn't clean."""
 
-def _validate_image(image_bytes):
+def _prepare_image(image_bytes) -> bytes:
+    """Check an upload and return a small, upright, plain JPEG of it for Gemini.
+
+    Accepts JPEG and PNG, including phone JPEGs with hidden extra frames (MPO: HDR gain
+    map or depth), of which only the first frame is used. Rotation from the phone's EXIF
+    is applied, the image becomes RGB with its longest side at most SEND_EDGE, and all
+    metadata (including GPS location) is dropped. Raises ValueError for anything else.
+    """
     if not isinstance(image_bytes, bytes) or not 0 < len(image_bytes) <= MAX_IMAGE_BYTES:
         raise ValueError("Choose an image up to 5 MiB.")
     try:
         with Image.open(BytesIO(image_bytes), formats=("JPEG", "PNG")) as image:
-            if max(image.size) > MAX_EDGE or image.width * image.height > MAX_PIXELS:
-                raise ValueError("Image dimensions exceed the limit.")
-            if getattr(image, "n_frames", 1) != 1:
-                raise ValueError("Choose a single-frame image.")
-            mime = Image.MIME[image.format]
-            image.verify()
-        with Image.open(BytesIO(image_bytes), formats=("JPEG", "PNG")) as image:
-            image.load()
-    except (OSError, SyntaxError, Image.DecompressionBombError):
+            too_big = max(image.size) > MAX_EDGE or image.width * image.height > MAX_PIXELS
+            if not too_big:
+                image.verify()  # cheap structure check (e.g. PNG checksums) before decoding
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
         raise ValueError("Choose a readable JPEG or PNG image.") from None
-    return mime
+    if too_big:
+        raise ValueError("Image dimensions exceed the limit.")
+    try:
+        with Image.open(BytesIO(image_bytes), formats=("JPEG", "PNG")) as image:
+            image.seek(0)                          # first frame only
+            upright = ImageOps.exif_transpose(image)  # decodes the frame; truncated files fail here
+            if upright.mode in ("RGBA", "LA", "PA") or "transparency" in upright.info:
+                rgba = upright.convert("RGBA")     # transparent PNG: put it on white, not black
+                upright = Image.new("RGB", rgba.size, "white")
+                upright.paste(rgba, mask=rgba.getchannel("A"))
+            upright = upright.convert("RGB")
+            upright.thumbnail((SEND_EDGE, SEND_EDGE), Image.Resampling.LANCZOS)  # only shrinks
+            output = BytesIO()
+            upright.save(output, format="JPEG", quality=SEND_QUALITY)
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        raise ValueError("Choose a readable JPEG or PNG image.") from None
+    return output.getvalue()
 
 
 def _check_answer(raw_text) -> RecognitionResult:
@@ -127,8 +150,8 @@ def _demo(image_bytes) -> RecognitionResult:
 
 def analyse_mock_photo(image_bytes: bytes) -> RecognitionResult:
     """Validate a demo image and recognise it without contacting Gemini."""
-    _validate_image(image_bytes)
-    return _demo(image_bytes)
+    _prepare_image(image_bytes)
+    return _demo(image_bytes)  # fingerprint of the ORIGINAL bytes
 
 
 def _models(config):
@@ -206,10 +229,12 @@ async def _generate(key, models, image_bytes, mime, deadline):
 def analyse_photo(image_bytes, mime_type="image/jpeg"):
     """Recognise an image in a Flask app context. Invalid uploads raise ValueError.
 
-    The legacy mime_type argument is accepted. The decoder determines the actual type.
+    The legacy mime_type argument is accepted but ignored: every photo is prepared by
+    _prepare_image and sent as a plain JPEG. Demo fingerprints (the kitchen-produce
+    fixture and demo_answers.json) always use the ORIGINAL uploaded bytes.
     """
     deadline = time.monotonic() + PROVIDER_SECONDS
-    mime = _validate_image(image_bytes)
+    prepared = _prepare_image(image_bytes)
     config = current_app.config
     mode = config["RECOGNITION_MODE"]
     if mode == "mock":
@@ -219,7 +244,7 @@ def analyse_photo(image_bytes, mime_type="image/jpeg"):
         logger.warning("Gemini configuration missing or invalid")
         return _unavailable("Recognition configuration is incomplete.")
     try:
-        return asyncio.run(_generate(key, models, image_bytes, mime, deadline))
+        return asyncio.run(_generate(key, models, prepared, SEND_MIME, deadline))
     except (TimeoutError, httpx.TransportError):
         logger.warning("Gemini unavailable after bounded attempts")
         if mode == "auto":
