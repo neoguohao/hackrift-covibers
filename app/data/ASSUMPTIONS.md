@@ -61,10 +61,12 @@ Two weeks of daily logs: Monday 23 Nov to Sunday 6 Dec 2026. One row per outlet 
 
 - **Pickups are weekly.** Each week is simulated on its own.
 - **Recycler choice:** the cheapest recycler that takes that waste type.
-- **Alone:** each outlet books its own weekly pickup. The recycler only collects if that outlet alone reaches the minimum load. The cost assumes each outlet pays one full fee.
+- **Attempted bookings.** Count one standalone booking per outlet, waste category and ISO week with clean food waste. Only loads meeting the category minimum independently contribute to potential standalone diversion.
+- **Proposed cost baseline for D's confirmation.** Use only the outlet/category contributions in qualifying pools. Compare one hypothetical separate fee per contribution to one shared fee per qualifying pool at its recycler's category-specific rate. Both cost averages use the same participant count. Some participants could only meet the minimum together. The comparison models potential savings. The dataset records no completed pickups or payments.
+- **Week 49.** There are 25 attempted bookings. The two fruit and vegetable outlets contribute 72.9 kg against an 80 kg minimum. The remaining 23 participants account for S$2,050 in hypothetical separate fees and S$560 across six pooled pickups. The S$1,490 difference is simulated.
 - **Pooled:** neighbours with the same waste type within 1 km share one pickup once their combined clean kg reaches the minimum (wz's `build_pools`). Until that is merged, the script uses a reference version and prints a warning.
 - **Cost split:** one pooled fee is shared by kg (`cost_split` in `app/wastematch/impact.py`). Rounded to cents. Any leftover cent goes to the biggest contributor.
-- **Not counted:** pools below the minimum and pools whose recycler has no price. A missing price is never treated as zero.
+- **Eligibility.** Sum clean daily weights once per outlet and category each week. Compare each pool total to the minimum for its recycler and category. Missing or ambiguous terms stop the weekly report. The separate website walkthrough uses a 12 kg sample with a 10 kg demo minimum. The weekly coffee-grounds simulation uses the original 90 kg minimum and S$85 fee.
 
 ## Not modelled
 

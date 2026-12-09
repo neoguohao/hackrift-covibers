@@ -9,7 +9,7 @@ Stage 2C compares `origin/testing` at `72b757b` with `origin/wz-ai` at `50ad7a6`
 | `analyse_photo(image_bytes, mime_type="image/jpeg")` | WZ | Implemented. Accepts photo bytes in a Flask app context and detects actual JPEG or PNG format. The MIME argument remains accepted for compatibility. Returns `waste_type` (category or `unknown`), `contaminants` (list of strings), `clean_enough` (bool), `tip` (string), `ai_ok` (bool), and `source` (string literal). |
 | `match_recyclers(waste_type)` | WZ | Returns a list of matches with `company` and `reason` (strings). The current stub ignores its input and returns one fixed example. |
 | `build_pools(outlets, logs, recyclers)` | WZ | Returns a list of pools with `recycler` (string), `outlets` (list of strings), `total_kg` (number), and `lat` and `lon` (numeric latitude and longitude). The stub uses display names, ignores its inputs, and also returns `waste_type`, `min_load_kg`, and `ready`. Consumers can rely on the minimum fields. How the additional fields are used remains pending. |
-| `impact_summary(pools, recyclers=None)` | D | Returns the agreed `kg_diverted`, `cost_alone`, and `cost_pooled` fields plus savings and simulation counts. The optional recycler rows override the bundled fee table. A pool's explicit `ready` value takes precedence over the threshold. |
+| `impact_summary(pools, recyclers=None)` | D | Returns the agreed `kg_diverted`, `cost_alone`, and `cost_pooled` fields plus savings and simulation counts. The optional recycler rows override the bundled fee table. Eligibility uses the validated total and the minimum from the matched terms. |
 | `explain_match` | WZ to confirm | No implementation or signature agreement found. Confirm what explanation callers need beyond `match_recyclers(...)` returning `reason`. |
 | `cost_split(pool, recyclers=None)` | D | Returns `outlet`, `kg`, `share`, `cost_sgd`, and `basis` per outlet. Uses `outlet_kg` when provided and splits equally otherwise. |
 
@@ -24,7 +24,7 @@ The agreed waste categories are `coffee_grounds`, `bread`, `okara`, `spent_grain
 
 ## Stage 2H integration
 
-D published `origin/d-data` at `b2e1a50d6a1b2ce45adae775b61ea0af1e541038`. The dashboard reuses D's unchanged `impact.py` and simulated `recyclers.csv`. The CSV contains company and waste-category strings, plus numeric minimum load, pickup fee and coordinates. D's branch also includes `outlets.csv` keyed by `outlet_id`, daily `logs.csv` joined on the same key, weekly simulation totals and an assumptions sheet. The existing Pool walkthrough remains the source of dashboard outlet quantities. Its 10 kg minimum differs from the 90 kg minimum in D's coffee-grounds row. Stage 2H uses the walkthrough's threshold with D's S$85 simulated fee and presents `kg_diverted` as potential diversion. Integrating the full dataset requires WZ's pool records and agreement on readiness and per-outlet weights.
+D published `origin/d-data` at `b2e1a50d6a1b2ce45adae775b61ea0af1e541038`. Stage 2H originally integrated D's `impact.py` and simulated `recyclers.csv`. The CSV contains company and waste-category strings, plus numeric minimum load, pickup fee and coordinates. D's branch also includes `outlets.csv` keyed by `outlet_id`, daily `logs.csv` joined on the same key, weekly simulation totals and an assumptions sheet. The existing Pool walkthrough remains the source of dashboard outlet quantities. Its 10 kg minimum differs from the 90 kg minimum in D's coffee-grounds row. Stage 2H uses the walkthrough's threshold with D's S$85 simulated fee and presents `kg_diverted` as potential diversion. Integrating the full dataset requires WZ's pool records and agreement on readiness and per-outlet weights.
 
 ## Stage 3A.2a sample data and simulation tools
 
@@ -43,12 +43,13 @@ The source fixtures, assumptions, scripts and five impact tests come from Divya'
 
 From the root of a temporary copy of the repository with the project dependencies available, run `python scripts/make_data.py` and then `python scripts/simulate.py`. The generator rewrites the three source CSVs in that copy. The simulation uses D's reference pooling while WZ's `build_pools` returns its fixed example. It writes `app/data/simulation_results.json` and `app/data/simulation_weekly.csv`, and can render `docs/impact_chart.png` if Matplotlib is installed. D tracks these three presentation artifacts on his branch. Generate them on demand from the scripts and fixtures for this integration.
 
-### Checks to resolve before publishing weekly results
+### Weekly simulation contract
 
-1. **Week 49 comparison population.** The standalone count covers 25 bookings, which would cost S$2,210 if each incurred a fee. The reported S$2,050 covers the 23 participants in qualifying pools. Agree on one population for the costs, counts and averages before publishing a savings percentage.
-2. **Category-specific terms.** Look up the exact company and waste-category pair. The current impact helper can fall back to the company's first row when no category matches.
-3. **Pool readiness.** Derive readiness from validated clean weight and the applicable category minimum. The current impact helper accepts an explicit `ready` value ahead of that minimum.
-4. **Duplicate aggregation.** The impact helper sums accepted pools. Allocate clean logs only once per simulation week and reconcile `outlet_kg` against each pool total before summarizing. Use stable outlet IDs for aggregation and resolve display names when rendering.
+Call `impact_summary` separately for each period. Supply the recycler, waste category, distinct outlet IDs and positive finite total weight. Terms require one matching normalized company name and exact category. Missing or ambiguous terms increment `unpriced_pools`. The weekly report stops if any pool is unpriced. Invalid weights and overlapping qualifying contributions raise `ValueError`.
+
+Weekly pools also require `outlet_kg` keyed by stable outlet ID. Each weight must equal that outlet's entire clean contribution for the category and week. The sum must equal the pool total. Only the website walkthrough supplies a local minimum override via the terms argument.
+
+The weekly export distinguishes all attempted standalone bookings, independently qualifying loads, participants in qualifying pools and potential pooled pickups. Both cost scenarios use those same qualifying participants. D's confirmation of the hypothetical separate-fee baseline is pending. See [the simulation assumptions](../app/data/ASSUMPTIONS.md).
 
 ## Feature integration
 
