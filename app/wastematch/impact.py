@@ -11,6 +11,7 @@ impact_summary(pools)   -> {kg_diverted, cost_alone, cost_pooled, ...}  dashboar
 """
 
 import csv
+import math
 import re
 from pathlib import Path
 
@@ -46,21 +47,35 @@ def load_recyclers(path=RECYCLERS_CSV):
 def _terms(pool, recyclers):
     """Find (fee, min_load) for the pool's recycler, or (None, None) if unknown."""
     wanted = _norm(pool.get("recycler", ""))
-    same_company = [r for r in recyclers if _norm(r["company"]) == wanted]
-    waste_type = pool.get("waste_type")
-    exact = [r for r in same_company if r["waste_type"] == waste_type]
-    match = (exact or same_company or [None])[0]
-    if match is None:
+    category = pool.get("waste_type")
+    matches = [r for r in recyclers if wanted and category
+               and _norm(r.get("company", "")) == wanted and r.get("waste_type") == category]
+    if len(matches) != 1:
         return None, None
-    return match["pickup_fee_sgd"], match["min_load_kg"]
+    row = matches[0]
+    fee, minimum = row.get("pickup_fee_sgd"), row.get("min_load_kg")
+    if not (_positive(fee) and _positive(minimum)):
+        return None, None
+    return fee, minimum
 
 
-def _is_ready(pool, min_load):
-    """A pool counts only if the shared pickup actually happens."""
-    if "ready" in pool:
-        return bool(pool["ready"])
-    limit = pool.get("min_load_kg", min_load)
-    return limit is None or float(pool["total_kg"]) >= float(limit)
+def _positive(value):
+    return type(value) in (int, float) and math.isfinite(value) and value > 0
+
+
+def _validate_weights(pool):
+    total = pool.get("total_kg")
+    outlets = pool.get("outlets")
+    if not _positive(total) or not isinstance(outlets, (list, tuple)) or not outlets:
+        raise ValueError("Pool requires positive finite weight and outlet IDs")
+    if not all(isinstance(o, str) and o.strip() for o in outlets) or len(set(outlets)) != len(outlets):
+        raise ValueError("Pool requires distinct outlet IDs")
+    if "outlet_kg" in pool:
+        weights = pool["outlet_kg"]
+        if (not isinstance(weights, dict) or set(weights) != set(outlets)
+                or not all(_positive(v) for v in weights.values())
+                or not math.isclose(sum(weights.values()), total, rel_tol=0, abs_tol=1e-8)):
+            raise ValueError("Outlet weights must reconcile with the pool total")
 
 
 # ---------------------------------------------------------------- public API
@@ -78,6 +93,7 @@ def cost_split(pool, recyclers=None):
     if fee is None:
         raise ValueError(f"No pickup fee for recycler {pool.get('recycler')!r} in recyclers.csv")
 
+    _validate_weights(pool)
     outlet_kg = pool.get("outlet_kg")
     if outlet_kg:
         basis = "kg"
@@ -108,7 +124,7 @@ def cost_split(pool, recyclers=None):
 def impact_summary(pools, recyclers=None):
     """Totals for the dashboard, across every pool that is ready for pickup.
 
-    kg_diverted  kg in ready pools: recycled instead of burned
+    kg_diverted  potential kg in qualifying pools during one simulation period
     cost_alone   if every outlet in those pools booked its own pickup (one fee each)
     cost_pooled  what they pay sharing one pickup per pool (one fee per pool)
     """
@@ -116,13 +132,19 @@ def impact_summary(pools, recyclers=None):
     kg_diverted = cost_alone = cost_pooled = 0.0
     pickups = outlets_served = unpriced = 0
 
+    counted = set()
     for pool in pools:
         fee, min_load = _terms(pool, recyclers)
-        if not _is_ready(pool, min_load):
-            continue
+        _validate_weights(pool)
         if fee is None:
             unpriced += 1          # never invent a price: leave it out and count it
             continue
+        if pool["total_kg"] < min_load or pool.get("clean", True) is not True:
+            continue
+        contributions = {(outlet, pool["waste_type"]) for outlet in pool["outlets"]}
+        if counted.intersection(contributions):
+            raise ValueError("Outlet/category contribution appears in multiple qualifying pools")
+        counted.update(contributions)
         n_outlets = len(pool["outlets"])
         kg_diverted += float(pool["total_kg"])
         cost_alone += fee * n_outlets

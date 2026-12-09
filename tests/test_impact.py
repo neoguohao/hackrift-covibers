@@ -40,7 +40,7 @@ def test_summary_has_contract_fields_and_saves_money():
 
 
 def test_pools_below_minimum_or_without_price_are_not_counted():
-    small = {"recycler": "A1 Environment", "outlets": ["O01"], "total_kg": 20.0}
+    small = {"recycler": "A1 Environment", "waste_type": "coffee_grounds", "outlets": ["O01"], "total_kg": 20.0}
     unknown = {"recycler": "Nobody Pte Ltd", "outlets": ["O02"], "total_kg": 500.0, "ready": True}
     summary = impact.impact_summary([small, unknown], RECYCLERS)
     assert summary["kg_diverted"] == 0
@@ -57,7 +57,7 @@ def test_cost_split_by_kg_adds_up_to_the_fee():
 
 
 def test_cost_split_without_kg_is_even_and_says_so():
-    pool = {"recycler": "A1 Environment", "outlets": ["a", "b", "c"], "total_kg": 100.0}
+    pool = {"recycler": "A1 Environment", "waste_type": "coffee_grounds", "outlets": ["a", "b", "c"], "total_kg": 100.0}
     split = impact.cost_split(pool, RECYCLERS)
     assert {r["basis"] for r in split} == {"equal"}
     assert sum(r["cost_sgd"] for r in split) == pytest.approx(90.0)

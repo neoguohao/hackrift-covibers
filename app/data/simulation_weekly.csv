@@ -1,3 +1,3 @@
-week,clean_kg_logged,kg_recycled_alone,kg_recycled_pooled,outlets_recycling_alone,outlets_recycling_pooled,pickups_alone,pickups_pooled,cost_alone_sgd,cost_pooled_sgd
-48,1154.0,0.0,1154.0,0,25,25,7,2325.0,665.0
-49,1161.7,185.3,1088.8,1,23,25,6,2165.0,585.0
+year,week,clean_kg_logged,potential_kg_alone,potential_kg_pooled,standalone_qualifying_loads,comparison_participants,attempted_bookings,pickups_pooled,hypothetical_separate_cost_sgd,cost_pooled_sgd,potential_saving_sgd
+2026,48,1154.0,0.0,1154.0,0,25,25,7,2325.0,665.0,1660.0
+2026,49,1161.7,185.3,1088.8,1,23,25,6,2165.0,585.0,1580.0

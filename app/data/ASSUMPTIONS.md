@@ -59,22 +59,14 @@ Two weeks of daily logs: Monday 23 Nov to Sunday 6 Dec 2026. One row per outlet 
 
 ## How the simulation works (`scripts/simulate.py`)
 
-These rules are the same in the app (wz's `build_pools`) and in the simulation:
-
-- **Waste counted:** clean logs only, summed per outlet and waste type, one week at a time. `not_food` and `unknown` are skipped.
-- **Recycler:** the one with the smallest minimum load for that waste type (cheaper fee breaks ties). The Match page, the pools and the "alone" baseline all use this same rule.
-- **Grouping:** the outlet with the most kg starts a pool. Others within 1 km join, nearest first, until the minimum load is reached.
-- **Leftovers:** a group still under the minimum joins the nearest ready pool of the same waste type within 1 km.
-- **"Alone" (the before number):** each outlet books its own pickup and **pays one full pickup fee by itself**. The recycler only collects if that outlet alone reaches the minimum load.
-- **"Pooled" (the after number):** one pickup per ready pool. The one fee is shared by kg (`cost_split` in `app/wastematch/impact.py`), rounded to cents, with any leftover cent going to the biggest contributor.
-- **Not counted:** pools below the minimum, and pools whose recycler has no price. A missing price is never treated as zero.
-
-### How the saving is worked out (the week the app shows, 30 Nov to 6 Dec)
-
-- 23 outlets are in ready pools. Alone, they would book 23 separate pickups: **S$2,165**.
-- Pooled, they share **6** pickups: **S$585**.
-- Saving: S$2,165 − S$585 = S$1,580, which is **73%**. Per outlet that is S$94.13 → S$25.43.
-- Over both simulated weeks the saving is 72.2%.
+- **Pickups are weekly.** Each week is simulated on its own.
+- **Recycler choice:** the cheapest recycler that takes that waste type.
+- **Attempted bookings.** Count one standalone booking per outlet, waste category and ISO week with clean food waste. Only loads meeting the category minimum independently contribute to potential standalone diversion.
+- **Proposed cost baseline for D's confirmation.** Use only the outlet/category contributions in qualifying pools. Compare one hypothetical separate fee per contribution to one shared fee per qualifying pool at its recycler's category-specific rate. Both cost averages use the same participant count. Some participants could only meet the minimum together. The comparison models potential savings. The dataset records no completed pickups or payments.
+- **Week 49.** There are 25 attempted bookings. The two fruit and vegetable outlets contribute 72.9 kg against an 80 kg minimum. The remaining 23 participants account for S$2,050 in hypothetical separate fees and S$560 across six pooled pickups. The S$1,490 difference is simulated.
+- **Pooled:** neighbours with the same waste type within 1 km share one pickup once their combined clean kg reaches the minimum (wz's `build_pools`). Until that is merged, the script uses a reference version and prints a warning.
+- **Cost split:** one pooled fee is shared by kg (`cost_split` in `app/wastematch/impact.py`). Rounded to cents. Any leftover cent goes to the biggest contributor.
+- **Eligibility.** Sum clean daily weights once per outlet and category each week. Compare each pool total to the minimum for its recycler and category. Missing or ambiguous terms stop the weekly report. The separate website walkthrough uses a 12 kg sample with a 10 kg demo minimum. The weekly coffee-grounds simulation uses the original 90 kg minimum and S$85 fee.
 
 ## Not modelled
 
@@ -82,3 +74,13 @@ These rules are the same in the app (wz's `build_pools`) and in the simulation:
 - Distance from outlet to recycler, and truck routes
 - Seasonal changes and public holidays
 - Bins that are cleaned after a retake (counted as not clean)
+
+## How the saving is worked out
+
+**"Alone"** means each outlet books its own pickup and **pays one full pickup fee by itself**. **"Pooled"** means outlets in a ready pool share one pickup, and the one fee is split by kg.
+
+For the week the app shows (the last 7 days of logs, 30 Nov to 6 Dec 2026, simulated):
+
+- 23 outlets are in ready pools. Alone, they would book 23 separate pickups: **S$2,165**.
+- Pooled, they share **6** pickups: **S$585**.
+- Saving: S$2,165 − S$585 = S$1,580, which is **73%**. Over both simulated weeks the saving is 72.2%.

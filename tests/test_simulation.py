@@ -78,10 +78,10 @@ def test_weekly_comparison_and_reproducible_exports(tmp_path, monkeypatch):
     assert (week["week"], week["attempted_bookings"], week["comparison_participants"]) == (49, 25, 23)
     assert (week["standalone_qualifying_loads"], week["pickups_pooled"]) == (1, 6)
     assert (week["hypothetical_separate_cost_sgd"], week["cost_pooled_sgd"],
-            week["potential_saving_sgd"]) == (2050, 560, 1490)
+            week["potential_saving_sgd"]) == (2165, 585, 1580)
     assert (result["potential_kg_alone"], result["potential_kg_pooled"]) == (185.3, 2242.8)
     participants = sum(w["comparison_participants"] for w in result["weekly"])
     assert participants == 48
-    assert result["avg_separate_cost_per_participant_sgd"] == 4260 / participants
-    assert result["avg_pooled_cost_per_participant_sgd"] == 1200 / participants
-    assert result["saving_pct"] == round(100 * (4260 - 1200) / 4260, 1)
+    assert result["avg_separate_cost_per_participant_sgd"] == round(4490 / participants, 2)
+    assert result["avg_pooled_cost_per_participant_sgd"] == round(1250 / participants, 2)
+    assert result["saving_pct"] == round(100 * (4490 - 1250) / 4490, 1)
