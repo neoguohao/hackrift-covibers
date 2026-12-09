@@ -910,6 +910,8 @@ def test_personal_collection_books_one_validated_snapshot(client, monkeypatch, o
         seed_recognition(client, "fruit_veg", weight=10)
     base = client.get("/pool")
     assert map_data(base)["total_kg"] == 72.9 and b"7.1 kg" in base.data
+    assert b"Your 10 kg for Teck Lim Juice Bar has not been added to this pool." in base.data
+    assert b"No collection eligibility" not in base.data
     assert b"Book simulated collection" not in base.data
     form = contribution_form(client)
     assert client.post("/pool/contribution", data={**form, "csrf_token": "invalid"}).status_code == 400
@@ -1000,7 +1002,10 @@ def test_ineligible_drafts_cannot_add_personal_weight(client, category, source, 
     seed_recognition(client, category, source=source, contaminants=contaminants, weight=weight)
     if manual:
         assert confirm_category(client, manual).status_code == 303
-    assert b"Apply simulated contribution" not in client.get("/pool").data
+    page = client.get("/pool")
+    assert b"Apply simulated contribution" not in page.data
+    if page.status_code == 200:
+        assert b"No collection eligibility has been confirmed" in page.data
     response = client.post("/pool/contribution", data={"csrf_token": csrf(client, "/outlet"), "contribution": "forged"})
     assert response.status_code == 400
     if category == "not_food":
