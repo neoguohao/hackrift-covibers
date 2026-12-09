@@ -107,10 +107,10 @@
             </article>
         </div>
         <div class="impact-actions">
-            {% if demo_available and session_kind == "anonymous" %}
-            {% include "auth/_try_demo.html" %}
-            {% else %}
+            {% if session_kind in ("demo", "registered") %}
             <a class="button" href="{{ url_for('snap.weekly_analytics') }}">See the weekly impact</a>
+            {% elif demo_available %}
+            {% include "auth/_try_demo.html" %}
             {% endif %}
         </div>
     </div>
