@@ -12,6 +12,7 @@ from ..auth.session_store import (
     SnapDraft, get_snap_draft, is_demo_session, save_snap_draft, select_snap_category,
 )
 from . import ai
+from .analytics import sample_summary
 from .contracts import WASTE_TYPES
 from .matching import sample_matches
 from .pooling import sample_pool
@@ -115,6 +116,21 @@ def pool(demo: bool):
     category = context["effective_category"]
     scenario = sample_pool(category) if category else None
     return render_template("snap/pool.html", draft=draft, scenario=scenario, **context)
+
+
+@snap.get("/analytics")
+@_draft_access
+def analytics(demo: bool):
+    draft = get_snap_draft()
+    if draft is None:
+        return render_template("snap/analytics.html", draft=None)
+    context = _draft_context(draft)
+    category = context["effective_category"]
+    scenario = sample_pool(category) if category else None
+    summary = sample_summary(scenario) if scenario else None
+    return render_template(
+        "snap/analytics.html", draft=draft, scenario=scenario, summary=summary, **context,
+    )
 
 
 def _render_results(draft: SnapDraft, demo: bool, *, error=None):

@@ -1,0 +1,21 @@
+company,waste_type,min_load_kg,pickup_fee_sgd,lat,lon
+800 Super Waste Management Pte Ltd,spent_grain,180,120,1.329,103.689
+800 Super Waste Management Pte Ltd,okara,150,105,1.329,103.689
+A1 Environment Pte Ltd,coffee_grounds,90,85,1.431,103.774
+Bee Joo Industries Pte Ltd,spent_grain,200,120,1.32,103.646
+Bee Joo Industries Pte Ltd,okara,160,100,1.32,103.646
+Bee Joo Industries Pte Ltd,bread,100,85,1.32,103.646
+Bee Joo Industries Pte Ltd,cooked_mixed,160,110,1.32,103.646
+BioEnergy Pte Ltd,cooked_mixed,140,115,1.336,103.7
+Chuan Huat Poultry Farm Pte Ltd,bread,90,85,1.418,103.711
+Ento Industries Ltd,cooked_mixed,150,115,1.415,103.762
+Ento Industries Ltd,spent_grain,210,125,1.415,103.762
+Ento Industries Ltd,okara,140,95,1.415,103.762
+Envcares Pte Ltd,okara,160,110,1.325,103.655
+Envcares Pte Ltd,spent_grain,210,130,1.325,103.655
+Envcares Pte Ltd,fruit_veg,80,80,1.325,103.655
+Life Lab Resources Pte Ltd,cooked_mixed,150,110,1.348,103.717
+Life Lab Resources Pte Ltd,spent_grain,190,120,1.348,103.717
+Life Lab Resources Pte Ltd,bread,110,85,1.348,103.717
+Tiong Lam Supplies Pte Ltd,bread,100,70,1.358,103.75
+Zero Waste Solution Pte Ltd,cooked_mixed,160,105,1.446,103.815

@@ -64,7 +64,15 @@ From Match, choose **Explore collection pools**. The coffee-grounds scenario sho
 
 Pool uses pinned Leaflet assets from jsDelivr and interactive OpenStreetMap tiles. If either is unavailable, the page still shows the participating outlets, neighbourhoods, quantities, illustrative collection point and sample readiness. Pool does not request device location. The browser sends the site origin for tile requests and uses its normal HTTP cache. See the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/) before expanding beyond demo traffic.
 
-The sample provider in `app/wastematch/pooling.py` uses the shared `CollectionPool` fields and adds map display details. To integrate WZ’s `build_pools(outlets, logs, recyclers)`, first agree on outlet coordinates and identifiers, waste-log joins, recycler collection points and readiness rules. Keep sample data visibly separate. Stage 2H will need D’s cost and impact functions, units and assumptions, and stable pool identifiers for aggregation. The sample threshold and totals are illustrative values.
+The sample provider in `app/wastematch/pooling.py` uses the shared `CollectionPool` fields and adds map display details. To integrate WZ’s `build_pools(outlets, logs, recyclers)`, first agree on outlet coordinates and identifiers, waste-log joins, recycler collection points and readiness rules.
+
+## View sample analytics
+
+Choose **View analytics** on the coffee-grounds Pool page. The dashboard uses the same three sample outlets and 12 kg of combined waste. Potential diversion describes the amount that could be diverted in this scenario. The current session’s waste does not contribute to the calculation.
+
+The dashboard uses D’s `impact_summary(pools, recyclers=None)` and simulated fee data from `origin/d-data`. It pairs the Pool walkthrough's 10 kg minimum with the S$85 fee in D's coffee-grounds row, which otherwise uses a 90 kg minimum. The comparison assumes three separately billable pickups or one shared pickup at the same fee. The resulting S$255 separate, S$85 pooled and S$170 difference are illustrative.
+
+Pinned Chart.js renders the cost comparison and outlet quantities. The same figures remain readable if charts fail. Final integration needs WZ’s real pool output, verified service terms, and agreement on dataset joins and how to distinguish potential diversion from recorded collections.
 
 ## Configure Supabase
 

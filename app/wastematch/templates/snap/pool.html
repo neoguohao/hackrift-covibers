@@ -54,7 +54,7 @@
             <li><span><strong>{{ outlet.name }}</strong><br>{{ outlet.area }}</span><span>{{ outlet.kg }} kg</span></li>
             {% endfor %}
         </ul>
-        <p class="snap-help snap-result-action">The analytics dashboard is still in development.</p>
+        <a class="button snap-result-action" href="{{ url_for('snap.analytics') }}">View analytics</a>
     </div>
 </section>
 {% else %}
