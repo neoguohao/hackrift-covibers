@@ -403,6 +403,8 @@ def test_registered_pool_scenario_totals_and_navigation(client):
     for point in [data, *data["outlet_details"]]:
         assert 1.25 < point["lat"] < 1.5 and 103.6 < point["lon"] < 104.0
     for text in (b"Simulated collection scenario", b"No pickup has been arranged",
+                 b"The recycler collects waste from each participating outlet in one shared trip.",
+                 b"Map of sample outlets and pool area", b"<dt>Pool area</dt>",
                  b"Sample minimum met", b"Collection summary", b"12.0 kg", b"8.5 kg",
                  b'href="/analytics">View analytics'):
         assert text in page.data

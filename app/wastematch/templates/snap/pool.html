@@ -19,6 +19,7 @@
     <div class="snap-panel pool-intro">
         <h1 id="pool-title">Pool</h1>
         <p class="snap-notice"><strong>Simulated collection scenario.</strong> Locations and quantities are illustrative. No pickup has been arranged.</p>
+        <p>The recycler collects waste from each participating outlet in one shared trip.</p>
         <p>Your {{ draft.weight_kg }} kg of {{ category_names[effective_category] | lower }} is separate from the sample total.
             Original assessment: {{ assessment(draft.recognition, source) | trim | lower }}.
             No collection eligibility has been confirmed for your waste.</p>
@@ -29,7 +30,7 @@
     </div>
     <div class="snap-panel" aria-labelledby="map-title">
         <h2 id="map-title">Singapore collection map</h2>
-        <div class="pool-map" id="pool-map" role="region" aria-label="Map of sample outlets and collection point" hidden></div>
+        <div class="pool-map" id="pool-map" role="region" aria-label="Map of sample outlets and pool area" hidden></div>
         <p class="snap-help pool-map-status" id="pool-map-status" role="status">The interactive map is unavailable. Use the collection summary for locations.</p>
         <p class="snap-help pool-map-status"><a href="https://www.openstreetmap.org/fixthemap">Report a map issue</a></p>
         <script type="application/json" id="pool-map-data">{{ scenario | tojson }}</script>
@@ -37,8 +38,10 @@
     <div class="snap-panel" aria-labelledby="summary-title">
         <h2 id="summary-title">Collection summary</h2>
         <dl class="snap-result-details">
-            <dt>Sample recycler and collection point</dt>
-            <dd>{{ scenario.recycler }} · {{ scenario.location }}</dd>
+            <dt>Sample recycler</dt>
+            <dd>{{ scenario.recycler }}</dd>
+            <dt>Pool area</dt>
+            <dd>{{ scenario.location }}</dd>
             <dt>Waste category</dt>
             <dd>{{ category_names[scenario.waste_type] }}</dd>
             <dt>Combined sample quantity</dt>

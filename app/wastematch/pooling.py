@@ -45,7 +45,7 @@ def sample_pool(waste_type: str) -> SamplePool | None:
         "lat": 1.2764,
         "lon": 103.8446,
         "outlet_details": _OUTLETS,
-        "location": "Sample collection point, Tanjong Pagar",
+        "location": "Tanjong Pagar",
         "waste_type": waste_type,
         "min_load_kg": _MIN_LOAD_KG,
         "ready": total_kg >= _MIN_LOAD_KG,

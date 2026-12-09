@@ -34,7 +34,7 @@ if (window.L && leafletStylesAvailable()) {
     for (const outlet of scenario.outlet_details) {
         addPoint(outlet.lat, outlet.lon, outlet.name, `${outlet.area} · ${outlet.kg} kg`, "outlet");
     }
-    addPoint(scenario.lat, scenario.lon, scenario.location, `Illustrative point for ${scenario.recycler}`, "collection");
+    addPoint(scenario.lat, scenario.lon, `Pool area · ${scenario.location}`, "Geographical centre of the pool. Waste is collected at the outlets.", "collection");
     map.fitBounds(bounds, {padding: [24, 24], maxZoom: 14});
 
     const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {

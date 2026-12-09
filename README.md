@@ -67,9 +67,9 @@ Snap, Match and Pool verify registered users with `login_required` and check dem
 
 From Match, choose **Explore collection pools**. The coffee-grounds scenario shows three illustrative outlets in Singapore with 12 kg combined against a 10 kg sample minimum. The session's own weight stays separate from the sample, and the threshold applies only to the scenario. Pool uses the same category as Match, including a manual confirmation. Other categories show an empty state.
 
-Pool uses pinned Leaflet assets from jsDelivr and interactive OpenStreetMap tiles. If either is unavailable, the page still shows the participating outlets, neighbourhoods, quantities, illustrative collection point and sample readiness. Pool does not request device location. The browser sends the site origin for tile requests and uses its normal HTTP cache. See the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/) before expanding beyond demo traffic.
+Pool uses pinned Leaflet assets from jsDelivr and interactive OpenStreetMap tiles. If either is unavailable, the page still shows the participating outlets, neighbourhoods, quantities, pool area and sample readiness. The recycler collects waste from each participating outlet in one shared trip. The pool's latitude and longitude mark its geographical centre for display. Pool does not request device location. The browser sends the site origin for tile requests and uses its normal HTTP cache. See the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/) before expanding beyond demo traffic.
 
-The sample provider in `app/wastematch/pooling.py` uses the shared `CollectionPool` fields and adds map display details. To integrate WZ’s `build_pools(outlets, logs, recyclers)`, first agree on outlet coordinates and identifiers, waste-log joins, recycler collection points and readiness rules.
+The sample provider in `app/wastematch/pooling.py` uses the shared `CollectionPool` fields and adds map display details. To integrate WZ’s `build_pools(outlets, logs, recyclers)`, first agree on outlet coordinates and identifiers, waste-log joins and readiness rules.
 
 ## View sample analytics
 
