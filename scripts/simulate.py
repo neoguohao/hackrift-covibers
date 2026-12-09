@@ -60,9 +60,10 @@ def km(a, b):
     return 2 * 6371 * math.asin(math.sqrt(h))
 
 
-def cheapest(recyclers, waste_type):
+def pick_recycler(recyclers, waste_type):
+    """Same rule as the app: the recycler with the smallest minimum load (cheaper fee breaks ties)."""
     options = [r for r in recyclers if r["waste_type"] == waste_type]
-    return min(options, key=lambda r: (r["pickup_fee_sgd"], r["min_load_kg"])) if options else None
+    return min(options, key=lambda r: (r["min_load_kg"], r["pickup_fee_sgd"])) if options else None
 
 
 # ---------------------------------------------------------------- pooling
@@ -81,7 +82,7 @@ def reference_build_pools(outlets, logs, recyclers):
 
     pools = []
     for waste_type, per_outlet in kg.items():
-        recycler = cheapest(recyclers, waste_type)
+        recycler = pick_recycler(recyclers, waste_type)
         if recycler is None:
             continue
         minimum = recycler["min_load_kg"]
@@ -157,7 +158,7 @@ def simulate():
 
     weekly, all_pools = [], []
     for week, week_logs in sorted(weeks.items()):
-        # Alone: each outlet books its own weekly pickup with the cheapest recycler
+        # Alone: each outlet books its own weekly pickup with the same recycler a pool would use
         own = defaultdict(float)
         for log in week_logs:
             if log["clean"] and log["waste_type"] != "not_food":
@@ -165,7 +166,7 @@ def simulate():
         kg_alone = cost_alone_all = 0.0
         outlets_alone = 0
         for (_outlet, waste_type), kg in own.items():
-            r = cheapest(recyclers, waste_type)
+            r = pick_recycler(recyclers, waste_type)
             cost_alone_all += r["pickup_fee_sgd"]
             if kg >= r["min_load_kg"]:          # recycler only comes for a full load
                 kg_alone += kg
@@ -216,6 +217,20 @@ def simulate():
         if all_pools else [],
         "weekly": weekly,
     }
+
+    # The app shows the last 7 days of logs, so the slides use that week too
+    last = weekly[-1]
+    week_logs = weeks[last["week"]]
+    served = max(last["outlets_recycling_pooled"], 1)
+    results["demo_week"] = {
+        "dates": f"{min(l['date'] for l in week_logs)} to {max(l['date'] for l in week_logs)}",
+        **last,
+        "saving_sgd": round(last["cost_alone_sgd"] - last["cost_pooled_sgd"], 2),
+        "saving_pct": round(100 * (last["cost_alone_sgd"] - last["cost_pooled_sgd"])
+                            / last["cost_alone_sgd"], 1) if last["cost_alone_sgd"] else 0,
+        "cost_per_outlet_alone_sgd": round(last["cost_alone_sgd"] / served, 2),
+        "cost_per_outlet_pooled_sgd": round(last["cost_pooled_sgd"] / served, 2),
+    }
     return results
 
 
@@ -242,13 +257,14 @@ def draw_chart(results):
     alone, pooled = "#9c9c9c", "#257de0"
     ink, muted = "#191919", "#666666"
     fig, axes = plt.subplots(1, 2, figsize=(10, 4.6), dpi=200)
+    week = results["demo_week"]
     panels = [
         ("Food waste recycled (kg)", "kg_recycled_alone", "kg_recycled_pooled", "{:,.0f} kg"),
-        ("Avg cost per outlet, per pickup (SGD)", "avg_cost_per_outlet_per_pickup_alone_sgd",
-         "avg_cost_per_outlet_per_pickup_pooled_sgd", "${:,.2f}"),
+        ("Pickup cost per outlet (SGD)", "cost_per_outlet_alone_sgd",
+         "cost_per_outlet_pooled_sgd", "${:,.2f}"),
     ]
     for ax, (title, a_key, p_key, fmt) in zip(axes, panels):
-        values = [results[a_key], results[p_key]]
+        values = [week[a_key], week[p_key]]
         bars = ax.bar(["Each outlet alone", "Pooled with WasteMatch"], values,
                       color=[alone, pooled], width=0.55, zorder=2)
         for bar, value in zip(bars, values):
@@ -264,10 +280,10 @@ def draw_chart(results):
         ax.spines["bottom"].set_color("#cccccc")
 
     fig.suptitle(f"Pooling lets small outlets recycle, at a lower cost  "
-                 f"(simulated data, {results['outlets']} Tanjong Pagar outlets, 2 weeks)",
+                 f"(simulated, {results['outlets']} outlets, week of {week['dates'][:10]})",
                  fontsize=12.5, color=ink, x=0.02, ha="left")
-    fig.text(0.02, 0.01, "Simulated data. Recycler names from NEA's list; loads, fees and waste "
-             "volumes are assumptions (app/data/ASSUMPTIONS.md).", fontsize=8.5, color=muted)
+    fig.text(0.02, 0.01, "Simulated data. Recycler names from NEA; loads, fees, volumes assumed. "
+             "'Alone' = each outlet pays a full pickup fee itself. See ASSUMPTIONS.md.", fontsize=8.5, color=muted)
     fig.tight_layout(rect=(0, 0.04, 1, 0.94))
     out = ROOT / "docs" / "impact_chart.png"
     out.parent.mkdir(exist_ok=True)
@@ -279,10 +295,15 @@ if __name__ == "__main__":
     res = simulate()
     write_outputs(res)
     draw_chart(res)
-    print("\nHeadline numbers for the slides (simulated):")
-    print(f"  recycled: {res['kg_recycled_alone']:,.0f} kg alone -> {res['kg_recycled_pooled']:,.0f} kg pooled")
-    print(f"  outlets able to recycle each week: {res['outlets_recycling_alone_per_week']:g} alone "
-          f"-> {res['outlets_recycling_pooled_per_week']:g} pooled")
-    print(f"  pickup cost per outlet: ${res['avg_cost_per_outlet_per_pickup_alone_sgd']:.2f} alone "
-          f"-> ${res['avg_cost_per_outlet_per_pickup_pooled_sgd']:.2f} pooled "
-          f"({res['saving_pct']:g}% less)")
+    print(f"\nPooling used: {res['pooling_used']}")
+    print(f"Both weeks: {res['kg_recycled_pooled']:,.1f} kg pooled, "
+          f"{res['saving_pct']:g}% saving")
+    w = res["demo_week"]
+    print(f"\nSlide numbers = the week the app shows ({w['dates']}, simulated):")
+    print(f"  recycled: {w['kg_recycled_alone']:,.0f} kg alone -> {w['kg_recycled_pooled']:,.0f} kg pooled")
+    print(f"  outlets able to recycle: {w['outlets_recycling_alone']} alone "
+          f"-> {w['outlets_recycling_pooled']} of {res['outlets']} pooled")
+    print(f"  pickups: {w['pickups_alone']} separate -> {w['pickups_pooled']} pooled")
+    print(f"  cost: S${w['cost_alone_sgd']:,.0f} separate -> S${w['cost_pooled_sgd']:,.0f} pooled "
+          f"(S${w['saving_sgd']:,.0f} saved, {w['saving_pct']:g}% less)")
+    print(f"  per outlet: S${w['cost_per_outlet_alone_sgd']:.2f} -> S${w['cost_per_outlet_pooled_sgd']:.2f}")
