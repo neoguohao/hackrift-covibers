@@ -86,6 +86,14 @@ def test_phone_rotation_is_applied(wire):
     assert sent_image(calls).size == (200, 400)
 
 
+def test_prepared_jpeg_discards_exif_and_gps():
+    exif = Image.Exif()
+    exif[315] = "Synthetic metadata marker"
+    exif[34853] = {1: "N", 2: (1.0, 2.0, 3.0)}
+    with Image.open(BytesIO(ai._prepare_image(jpeg((16, 12), exif=exif)))) as image:
+        assert not image.getexif()
+
+
 def test_transparent_png_is_sent_on_white(wire):
     stream = BytesIO()
     Image.new("RGBA", (50, 50), (0, 0, 0, 0)).save(stream, format="PNG")

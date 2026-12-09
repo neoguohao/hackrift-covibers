@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import sqlite3
 
 from flask import Blueprint, abort, current_app, redirect, render_template, request, session, url_for
 from werkzeug.exceptions import RequestEntityTooLarge
@@ -24,6 +25,7 @@ from .matching import match_recyclers
 from .collection import DEMO_OUTLET_ID, outlet_options
 from .pooling import dataset_pool_view, dataset_pools, sample_pool
 from .simulation import latest_complete_week
+from .upload_limits import upload_slot
 
 snap = Blueprint("snap", __name__, template_folder="templates", static_folder="static",
                  static_url_path="/snap-assets")
@@ -75,8 +77,22 @@ def index(demo: bool):
     source = request.form.get("photo_source", "")
     try:
         weight = _weight_kg(weight_text)
+        if not demo and source == "upload" and not current_app.config["ALLOW_PHOTO_UPLOADS"]:
+            return _render(demo, error="Photo uploads are disabled. Use the bundled sample photo.",
+                           weight_text=weight_text, source=source), 403
         image = _image_bytes(source, demo)
-        result = ai.analyse_mock_photo(image) if source == "sample" else ai.analyse_photo(image)
+        if source == "sample":
+            result = ai.analyse_mock_photo(image)
+        else:
+            with upload_slot(session["sid"]) as allowed:
+                if not allowed:
+                    return _render(demo, error="Photo analysis is busy. Wait a minute and try again.",
+                                   weight_text=weight_text, source=source), 429, {"Retry-After": "60"}
+                result = ai.analyse_photo(image)
+    except sqlite3.Error:
+        current_app.logger.warning("Upload limits could not be enforced")
+        return _render(demo, error="Photo uploads are temporarily unavailable. Try the sample photo.",
+                       weight_text=weight_text, source=source), 503
     except ValueError as error:
         return _render(demo, error=str(error), weight_text=weight_text, source=source), 400
 
@@ -481,6 +497,8 @@ def _image_bytes(source: str, demo: bool) -> bytes:
     if demo and (source != "sample" or request.files):
         raise ValueError("Demo guests can analyse the bundled sample photo only.")
     if source == "sample":
+        if any(file.filename or file.stream.read(1) for _, file in request.files.items(multi=True)):
+            raise ValueError("Remove the uploaded file to use the bundled sample photo.")
         return (Path(current_app.static_folder) / SAMPLE_IMAGE).read_bytes()
     if source != "upload" or not photo:
         raise ValueError("Select a waste photo or use the bundled sample.")
@@ -498,4 +516,5 @@ def _render(demo: bool, *, error=None, weight_text="", source="upload"):
     return render_template(
         "snap/index.html", demo=demo, error=error, weight_text=weight_text,
         source=source, max_weight=MAX_WEIGHT_KG, sample_image=SAMPLE_IMAGE,
+        allow_uploads=not demo and current_app.config["ALLOW_PHOTO_UPLOADS"],
     )

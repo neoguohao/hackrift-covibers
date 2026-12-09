@@ -1,4 +1,4 @@
-from contextlib import closing
+from contextlib import ExitStack, closing
 from importlib import import_module
 from io import BytesIO
 import json
@@ -26,6 +26,7 @@ SAMPLE = Path(__file__).resolve().parents[1] / "app/static/images/kitchen-produc
 def offline_provider(client, monkeypatch):
     calls = []
     client.application.config.update(
+        ALLOW_PHOTO_UPLOADS=True,
         SUPABASE_URL="https://project.example.test",
         SUPABASE_PUBLISHABLE_KEY="sb_publishable_offline_fixture",
     )
@@ -1109,3 +1110,75 @@ def test_legacy_same_category_override_keeps_original_provenance(client):
         client.get("/pool")
         draft = get_snap_draft()
         assert draft.category_confirmed and draft.manual_category is None
+
+
+def test_uploads_default_to_disabled_and_explicit_opt_in(client, monkeypatch):
+    from app.config import load_configuration
+
+    load_configuration(client.application)
+    assert client.application.config["ALLOW_PHOTO_UPLOADS"] is False
+    monkeypatch.setenv("ALLOW_PHOTO_UPLOADS", "true")
+    load_configuration(client.application)
+    assert client.application.config["ALLOW_PHOTO_UPLOADS"] is True
+
+
+def test_disabled_uploads_reject_before_decode_and_keep_sample_available(client, monkeypatch):
+    client.application.config["ALLOW_PHOTO_UPLOADS"] = False
+    register_session(client)
+    monkeypatch.setattr(ai, "analyse_photo", lambda *_: pytest.fail("Registered upload reached decoding"))
+    page = client.get("/snap").data
+    assert b"Photo uploads are disabled" in page and b'name="photo"' not in page
+    assert post_snap(client, source="upload", photo=png()).status_code == 403
+    response = post_snap(client, source="sample", photo=png())
+    assert response.status_code == 400 and b"Remove the uploaded file" in response.data
+    assert post_snap(client).location == "/snap/results"
+    assert b"Simulated demo result" in client.get("/snap/results").data
+    assert not (Path(client.application.instance_path) / "upload-limits.sqlite3").exists()
+
+
+def test_upload_window_limits_sessions_and_the_instance(client, monkeypatch):
+    from app.wastematch import upload_limits
+
+    monkeypatch.setattr(upload_limits, "SESSION_LIMIT", 2)
+    monkeypatch.setattr(upload_limits, "INSTANCE_LIMIT", 3)
+    attempts = []
+    analyse = ai.analyse_photo
+
+    def process(image):
+        attempts.append(image)
+        return analyse(image)
+
+    monkeypatch.setattr(ai, "analyse_photo", process)
+    register_session(client)
+    other = client.application.test_client()
+    register_session(other)
+    image = png()
+    for _ in range(2):
+        assert post_snap(client, source="upload", photo=image).status_code == 303
+    rejected = post_snap(client, source="upload", photo=image)
+    assert rejected.status_code == 429 and rejected.headers["Retry-After"] == "60"
+    assert post_snap(other, source="upload", photo=image).status_code == 303
+    assert post_snap(other, source="upload", photo=image).status_code == 429
+    assert len(attempts) == 3
+    assert post_snap(other).status_code == 303
+
+
+def test_upload_slots_limit_concurrent_requests_and_release_on_failure(client, monkeypatch):
+    from app.wastematch import upload_limits
+
+    with client.application.app_context(), ExitStack() as active:
+        assert active.enter_context(upload_limits.upload_slot("first"))
+        assert active.enter_context(upload_limits.upload_slot("second"))
+        with upload_limits.upload_slot("third") as allowed:
+            assert not allowed
+    register_session(client)
+
+    def fail(_image):
+        raise ValueError("Invalid photo.")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ai, "analyse_photo", fail)
+        assert post_snap(client, source="upload", photo=png()).status_code == 400
+    with client.application.app_context(), ExitStack() as active:
+        assert active.enter_context(upload_limits.upload_slot("fourth"))
+        assert active.enter_context(upload_limits.upload_slot("fifth"))

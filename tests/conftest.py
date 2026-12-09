@@ -14,7 +14,7 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("FLASK_SKIP_DOTENV", "1")
     for name in ("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "FLASK_SECRET_KEY",
                  "GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_MODEL", "GEMINI_MODELS",
-                 "RECOGNITION_MODE"):
+                 "RECOGNITION_MODE", "ALLOW_PHOTO_UPLOADS"):
         monkeypatch.delenv(name, raising=False)
     return env_file
 

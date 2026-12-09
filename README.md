@@ -34,9 +34,9 @@ Choose **Try a qualifying collection sample** from the demo page or the below-mi
 
 ## Log waste with Snap
 
-Open **Snap** from **My Account** or the demo page. Registered users can upload a JPEG or PNG and preview it in their browser, or choose the bundled sample photo. Demo guests use the bundled sample. Enter a weight greater than 0 kg and up to 1,000 kg, then choose **Analyse waste**.
+Open **Snap** from **My Account** or the demo page. Registered users can choose the bundled sample photo. An operator can enable JPEG and PNG uploads after the release checks below. Demo guests use the bundled sample. Enter a weight greater than 0 kg and up to 1,000 kg, then choose **Analyse waste**.
 
-The sample always uses simulated recognition. Registered uploads follow the configured recognition mode. Genuine recognition sends the photo to Google Gemini. Snap accepts at most 5 MiB of image data and allows an additional 64 KiB for the multipart form. The authentication request limit stays at 64 KiB.
+The sample always uses simulated recognition. With uploads enabled, genuine recognition sends a resized JPEG to Google Gemini. Keep faces, identifying details and confidential material out of the photo. Snap accepts at most 5 MiB of image data and allows an additional 64 KiB for the multipart form. The authentication request limit stays at 64 KiB.
 
 After analysis, Snap opens the **Recognition results** page. Check the source, reported contaminants, assessment and recommendation. A recognised non-food photo must be replaced. If recognition is unavailable, confirm the photo shows food waste before choosing a category. Your category is labelled user-provided and unverified, and contamination and cleanliness remain undetermined. Use **Retake or replace photo** to return to Snap. A successful replacement clears the previous selection and confirmation.
 
@@ -50,6 +50,7 @@ Snap uses `app.wastematch.ai.analyse_photo(image_bytes, mime_type="image/jpeg")`
 
 | Setting | Purpose |
 | --- | --- |
+| `ALLOW_PHOTO_UPLOADS` | Defaults to `false`. Set explicitly to `true` to allow registered uploads after security and provider checks. The bundled sample remains available. |
 | `RECOGNITION_MODE` | Defaults to `mock` for offline demos. Use `gemini` for real recognition or `auto` for real recognition with controlled demo fallback. |
 | `GEMINI_API_KEY` | Server-side Gemini API key for `gemini` and `auto`. Leave blank in mock mode. |
 | `GEMINI_MODEL` | Defaults to `gemini-3.5-flash-lite`. Select an image-capable model available to your project. |
@@ -57,7 +58,7 @@ Snap uses `app.wastematch.ai.analyse_photo(image_bytes, mime_type="image/jpeg")`
 
 Spaces, empty entries and duplicate IDs are ignored. An optional `models/` prefix is removed. Invalid IDs disable provider recognition for the request. An empty list uses the single-model setting. Verify each selected model supports image input and is available to the deployed API key before relying on it.
 
-Both providers accept single-frame JPEG or PNG bytes, up to 5 MiB, 4096 pixels on either edge and 12 million pixels total. Invalid images raise `ValueError` before provider selection. Gemini receives the original image bytes. All models share an eight-second deadline and two attempts. Each call has a four-second limit and SDK retries are disabled. The ten-second server timeout header is independent of the client deadline.
+Uploads accept JPEG, single-frame PNG, or the first frame of a two-frame MPO, up to 5 MiB. PNG is limited to 4096 pixels on either edge and 12 megapixels. JPEG input is limited to 10,000 pixels per edge and 50 megapixels at inspection, then to 12 megapixels for decoding. Snap applies EXIF orientation, re-encodes metadata-free JPEG at up to 1600 pixels on the longest edge, and uses the original bytes only for exact-photo matching. Native HEIC is unsupported. All models share an eight-second deadline and two attempts. Each call has a four-second limit and SDK retries are disabled. The ten-second server timeout header is independent of the client deadline.
 
 A timeout, transport failure or HTTP 408, 429, 500, 502, 503 or 504 permits a second attempt on the first distinct backup (or the same model when configured alone). The retry delay and a full second call must fit in the remaining time. A primary HTTP 404 permits an immediate attempt on a distinct backup. Credential, permission and other request errors, and malformed recognition answers, stop recognition.
 
@@ -158,7 +159,7 @@ In the Render dashboard, configure the **Web Service** connected to the `neoguoh
 | Instance Type | Free for manual testing |
 | Auto-Deploy | On Commit |
 
-Merge approved changes into `testing` through a pull request. Render automatically deploys new commits on that branch. Gunicorn calls the Flask application factory and listens on Render's assigned port. After the deploy succeeds, open the service URL and check that the landing page, stylesheet, and hero image load.
+Merge approved changes into `testing` through a pull request. Render automatically deploys new commits on that branch. Gunicorn calls the Flask application factory and listens on Render's assigned port. After the deploy succeeds, verify the running Python version (3.11 or newer) and Pillow 13.0.0 from the build or runtime. Keep `ALLOW_PHOTO_UPLOADS=false` or leave it unset for the fixture-only demo. Enable uploads only after verifying the patched runtime, applicable Gemini data handling and quota, and the deployment's access controls. Uploads allow six attempts per session and 20 across the instance per minute, with two processing slots shared by workers. These limits use temporary instance-local SQLite and do not replace edge or provider rate limits. The bundled sample does not use a slot. Check that the landing page and guest demonstration load after deployment.
 
 Use a separate securely generated `FLASK_SECRET_KEY` for Render. Add the values in the service's **Environment** settings.
 

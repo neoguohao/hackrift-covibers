@@ -10,11 +10,13 @@ ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 def load_configuration(app: Flask) -> None:
     """Load local settings and give process environment variables precedence."""
     local = dotenv_values(ENV_FILE, encoding="utf-8-sig", interpolate=False)
+    uploads = os.environ.get("ALLOW_PHOTO_UPLOADS", local.get("ALLOW_PHOTO_UPLOADS")) or ""
     app.config.from_mapping(
         SESSION_COOKIE_SECURE=os.environ.get("RENDER") == "true",
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         MAX_CONTENT_LENGTH=64 * 1024,
+        ALLOW_PHOTO_UPLOADS=uploads.strip().lower() == "true",
         RECOGNITION_MODE=os.environ.get("RECOGNITION_MODE", local.get("RECOGNITION_MODE", "mock")),
         GEMINI_API_KEY=os.environ.get("GEMINI_API_KEY", local.get("GEMINI_API_KEY")),
         GEMINI_MODEL=os.environ.get("GEMINI_MODEL", local.get("GEMINI_MODEL", "gemini-3.5-flash-lite")),
