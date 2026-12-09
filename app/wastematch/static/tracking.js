@@ -40,7 +40,8 @@ function renderProgress() {
     clock.textContent = [Math.floor(minutes / 60), minutes % 60]
         .map(value => String(value).padStart(2, "0")).join(":");
     stopStatuses.forEach((element, index) => {
-        element.textContent = index < complete ? "Simulated pickup complete" : "Scheduled";
+        const label = index < complete ? "Simulated pickup complete" : "Scheduled";
+        if (element.textContent !== label) element.textContent = label;
     });
     if (truck) {
         const next = Math.min(complete, stops.length - 1);
@@ -53,6 +54,9 @@ function renderProgress() {
     start.disabled = started !== null || elapsed === finish;
     start.textContent = elapsed && elapsed < finish ? "Resume" : "Start";
     pause.disabled = started === null;
+}
+
+function saveProgress() {
     try {
         sessionStorage.setItem(storageKey, String(elapsed));
     } catch {
@@ -67,7 +71,10 @@ function stopPlayback() {
 
 function tick() {
     elapsed = Math.min(finish, performance.now() - started);
-    if (elapsed === finish) stopPlayback();
+    if (elapsed === finish) {
+        stopPlayback();
+        saveProgress();
+    }
     renderProgress();
 }
 
@@ -76,14 +83,20 @@ start.addEventListener("click", () => {
     timer = setInterval(tick, 100);
     renderProgress();
 });
-pause.addEventListener("click", () => {
-    tick();
+function pausePlayback() {
+    if (started === null) return;
+    elapsed = Math.min(finish, performance.now() - started);
     stopPlayback();
+    saveProgress();
     renderProgress();
-});
+}
+
+pause.addEventListener("click", pausePlayback);
+window.addEventListener("pagehide", pausePlayback);
 restart.addEventListener("click", () => {
     stopPlayback();
     elapsed = 0;
+    saveProgress();
     renderProgress();
 });
 document.querySelector("#tracking-controls").hidden = false;
