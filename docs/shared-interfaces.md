@@ -13,7 +13,7 @@ Stage 2C compares `origin/testing` at `72b757b` with `origin/wz-ai` at `50ad7a6`
 | `explain_match` | WZ to confirm | No implementation or signature agreement found. Confirm what explanation callers need beyond `match_recyclers(...)` returning `reason`. |
 | `cost_split(pool, recyclers=None)` | D | Returns `outlet`, `kg`, `share`, `cost_sgd`, and `basis` per outlet. Uses `outlet_kg` when provided and splits equally otherwise. |
 
-The agreed waste categories are `coffee_grounds`, `bread`, `okara`, `spent_grain`, `fruit_veg`, `cooked_mixed`, and `not_food`. `unknown` is reserved for recognition failure. Prompt for a manual category before matching it. Output definitions in `app/wastematch/contracts.py` describe the shared shapes. Input rows and persistent data schemas remain pending.
+The agreed waste categories are `coffee_grounds`, `bread`, `okara`, `spent_grain`, `fruit_veg`, `cooked_mixed`, and `not_food`. `unknown` is reserved for recognition failure. Prompt for a manual category before matching it. Output definitions in `app/wastematch/contracts.py` describe the shared shapes. The sample CSV input rows are documented below. Persistent data schemas remain pending.
 
 ### Units and failure states
 
@@ -25,6 +25,30 @@ The agreed waste categories are `coffee_grounds`, `bread`, `okara`, `spent_grain
 ## Stage 2H integration
 
 D published `origin/d-data` at `b2e1a50d6a1b2ce45adae775b61ea0af1e541038`. The dashboard reuses D's unchanged `impact.py` and simulated `recyclers.csv`. The CSV contains company and waste-category strings, plus numeric minimum load, pickup fee and coordinates. D's branch also includes `outlets.csv` keyed by `outlet_id`, daily `logs.csv` joined on the same key, weekly simulation totals and an assumptions sheet. The existing Pool walkthrough remains the source of dashboard outlet quantities. Its 10 kg minimum differs from the 90 kg minimum in D's coffee-grounds row. Stage 2H uses the walkthrough's threshold with D's S$85 simulated fee and presents `kg_diverted` as potential diversion. Integrating the full dataset requires WZ's pool records and agreement on readiness and per-outlet weights.
+
+## Stage 3A.2a sample data and simulation tools
+
+The source fixtures, assumptions, scripts and five impact tests come from Divya's reviewed `origin/d-data` commit `b2e1a50d6a1b2ce45adae775b61ea0af1e541038`. [D's assumptions sheet](../app/data/ASSUMPTIONS.md) documents the generator and the simulated quantities, fees, minimums and locations.
+
+| Source | Parsed columns and keys |
+| --- | --- |
+| `app/data/outlets.csv` | `outlet_id`, `name`, `outlet_type` and `area` are strings. `lat` and `lon` are decimal coordinates. The 25 fictional outlets use unique IDs `O01`–`O25`. |
+| `app/data/logs.csv` | `date` is an ISO date, `kg` a positive finite number, `clean` a boolean encoded as `True` or `False`, and `outlet_id` and `waste_type` are strings. The 330 rows are unique by date and outlet. Join them to outlets by `outlet_id`. |
+| `app/data/recyclers.csv` | `company` and `waste_type` form the key. Parse `min_load_kg`, `pickup_fee_sgd`, `lat` and `lon` as numbers. The 20 rows cover six food categories across 10 companies. |
+
+### Keep the two scenarios independent
+
+- **Website walkthrough** uses the existing 12 kg coffee-grounds sample, a 10 kg demonstration minimum and the S$85 simulated pickup fee. The fee comes from D's recycler data and the minimum is scoped to the walkthrough. Analytics shows potential diversion and illustrative costs.
+- **Weekly simulation** uses D's 25 fictional outlets and two weeks of logs from 23 November to 6 December 2026. It uses the category-specific terms in the CSV, including A1 Environment's original 90 kg coffee-grounds minimum and S$85 fee. Keep its quantities and costs separate from the walkthrough and session uploads. The weekly figures are simulated and remain outside the website.
+
+From the root of a temporary copy of the repository with the project dependencies available, run `python scripts/make_data.py` and then `python scripts/simulate.py`. The generator rewrites the three source CSVs in that copy. The simulation uses D's reference pooling while WZ's `build_pools` returns its fixed example. It writes `app/data/simulation_results.json` and `app/data/simulation_weekly.csv`, and can render `docs/impact_chart.png` if Matplotlib is installed. D tracks these three presentation artifacts on his branch. Generate them on demand from the scripts and fixtures for this integration.
+
+### Checks to resolve before publishing weekly results
+
+1. **Week 49 comparison population.** The standalone count covers 25 bookings, which would cost S$2,210 if each incurred a fee. The reported S$2,050 covers the 23 participants in qualifying pools. Agree on one population for the costs, counts and averages before publishing a savings percentage.
+2. **Category-specific terms.** Look up the exact company and waste-category pair. The current impact helper can fall back to the company's first row when no category matches.
+3. **Pool readiness.** Derive readiness from validated clean weight and the applicable category minimum. The current impact helper accepts an explicit `ready` value ahead of that minimum.
+4. **Duplicate aggregation.** The impact helper sums accepted pools. Allocate clean logs only once per simulation week and reconcile `outlet_kg` against each pool total before summarizing. Use stable outlet IDs for aggregation and resolve display names when rendering.
 
 ## Feature integration
 
