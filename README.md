@@ -36,13 +36,13 @@ Choose **Try a qualifying collection sample** from the demo page or the below-mi
 
 Open **Snap** from **My Account** or the demo page. Registered users can choose the bundled sample photo. An operator can enable JPEG and PNG uploads after the release checks below. Demo guests use the bundled sample. Enter a weight greater than 0 kg and up to 1,000 kg, then choose **Analyse waste**.
 
-The sample always uses simulated recognition. With uploads enabled, genuine recognition sends a resized JPEG to Google Gemini. Keep faces, identifying details and confidential material out of the photo. Snap accepts at most 5 MiB of image data and allows an additional 64 KiB for the multipart form. The authentication request limit stays at 64 KiB.
+Arbitrary uploads are disabled by default. Guests and registered users can use the bundled sample with local, simulated recognition. If an operator enables uploads, the app accepts JPEG and single-frame PNG or the first frame of a supported two-frame MPO, up to 5 MiB of image data plus 64 KiB of multipart overhead. Authentication requests remain capped at 64 KiB. Avoid photographs containing identifiable people, confidential information or other unnecessary personal data.
 
 After analysis, Snap opens the **Recognition results** page. Check the source, reported contaminants, assessment and recommendation. A recognised non-food photo must be replaced. If recognition is unavailable, confirm the photo shows food waste before choosing a category. Your category is labelled user-provided and unverified, and contamination and cleanliness remain undetermined. Use **Retake or replace photo** to return to Snap. A successful replacement clears the previous selection and confirmation.
 
 Choose **Find matching recyclers** to explore recyclers for the selected category. The bundled produce photo normally returns fruit and vegetables. Use **Confirm category** to correct a recognised food category while keeping the original result and contamination assessment on record. Changing the category does not establish collection eligibility. Pool uses fictional outlet data and excludes your submitted waste.
 
-Snap keeps only the latest draft in the existing server-side SQLite session database. It is available only to the active session, expires with it and is deleted on logout. Uploaded photos are processed for the request and discarded. Refreshing the results page reads the saved draft without submitting another analysis.
+Snap processes uploaded photo bytes during the request and does not save photos in the session database or keep a permanent application copy. The private server-side SQLite store holds only the latest draft per session, including the weight, recognition result and any personal simulation state. Refreshing the results page uses that draft without submitting another analysis. See [session expiry and cleanup](#session-expiry-and-cleanup).
 
 ## Configure photo recognition
 
@@ -58,7 +58,7 @@ Snap uses `app.wastematch.ai.analyse_photo(image_bytes, mime_type="image/jpeg")`
 
 Spaces, empty entries and duplicate IDs are ignored. An optional `models/` prefix is removed. Invalid IDs disable provider recognition for the request. An empty list uses the single-model setting. Verify each selected model supports image input and is available to the deployed API key before relying on it.
 
-Uploads accept JPEG, single-frame PNG, or the first frame of a two-frame MPO, up to 5 MiB. PNG is limited to 4096 pixels on either edge and 12 megapixels. JPEG input is limited to 10,000 pixels per edge and 50 megapixels at inspection, then to 12 megapixels for decoding. Snap applies EXIF orientation, re-encodes metadata-free JPEG at up to 1600 pixels on the longest edge, and uses the original bytes only for exact-photo matching. Native HEIC is unsupported. All models share an eight-second deadline and two attempts. Each call has a four-second limit and SDK retries are disabled. The ten-second server timeout header is independent of the client deadline.
+PNG is limited to 4096 pixels on either edge and 12 megapixels. JPEG input is limited to 10,000 pixels per edge and 50 megapixels at inspection, then to 12 megapixels for decoding. Native HEIC is unsupported. Snap applies EXIF orientation, flattens transparency and re-encodes the image as a JPEG without the original metadata, at up to 1600 pixels on the longest edge. It uses the original bytes locally for exact-photo matching. In `gemini` and `auto` modes with working provider configuration, WasteMatch sends the processed JPEG to Google Gemini for external analysis. Metadata removal does not remove identifying details visible in the image. Google’s processing and retention depend on the applicable service terms and project settings. In `mock` mode, recognition uses approved fixtures locally. All models share an eight-second deadline and two attempts. Each call has a four-second limit and SDK retries are disabled. The ten-second server timeout header is independent of the client deadline.
 
 A timeout, transport failure or HTTP 408, 429, 500, 502, 503 or 504 permits a second attempt on the first distinct backup (or the same model when configured alone). The retry delay and a full second call must fit in the remaining time. A primary HTTP 404 permits an immediate attempt on a distinct backup. Credential, permission and other request errors, and malformed recognition answers, stop recognition.
 
@@ -118,6 +118,14 @@ Use a dedicated Supabase test project. Enable email/password sign-in and new-use
 
 Give the tester the test website link, an approved inbox they control and the expected **Confirm email** setting. To check both settings, use separate test projects and provide the matching website link for each.
 
+## Public-release checklist
+
+- The outlets and waste logs are fictional. Sample outlet selection does not verify ownership of a real business. Recycler names and accepted waste categories are sourced from Singapore’s National Environment Agency. Commercial terms, minimum loads and map locations are simulated and do not represent current quotes or premises. See [data assumptions and recycler sources](app/data/ASSUMPTIONS.md).
+- Results distinguish genuine Google Gemini recognition from simulated fixture responses and unverified manual classifications. Bookings and truck tracking are simulations. Diversion and savings are hypothetical modelled outcomes. They do not record actual collections, payments or environmental impact.
+- Confirm permission and attribution for the [bundled produce photograph](app/static/images/kitchen-produce.jpg) and any future submitted fixtures. Clear any historical or presentation material before publishing its branch or history, including the generated impact chart and simulation output on `d-data`. Confirm rights for any imagery or other third-party material embedded in the presentation assets.
+- Obtain explicit team approval for contributor email publication and project licensing before changing repository visibility. Review the intended publication scope, including historical commits and branches, with the team.
+- Verify the deployed revision and Pillow 13.0.0 in Render and smoke-test the fixture-only guest flow. Keep uploads disabled while verifying the Gemini project’s applicable data use and retention settings, model access and quota, and the deployment’s access controls.
+
 ## Test signup, login and logout (tester)
 
 1. Open the test website your administrator provided and select **Sign up**. Enter a test name, your approved email address and a unique password of at least eight characters. Enter a different password in the confirmation box and submit. You should see a message that the passwords must match. Correct the confirmation and submit again.
@@ -128,7 +136,11 @@ Give the tester the test website link, an approved inbox they control and the ex
 
 ## Authentication sessions
 
-The app verifies the access token with Supabase on each protected request. The browser holds a signed cookie with an opaque session ID and a CSRF token. Workers share encrypted access tokens in SQLite under the private Flask instance directory. Sessions expire at the earlier of the provider's token expiry or one hour. Sign in again after expiry. The app discards refresh tokens.
+The app verifies the access token with Supabase on each protected request. The browser holds a signed cookie with an opaque session ID, CSRF state and, after a simulated booking, a booking reference. Tracking can also store playback progress in the current browser tab. Workers share encrypted access tokens in SQLite under the private Flask instance directory. Sessions expire at the earlier of the provider's token expiry or one hour. Sign in again after expiry. The app discards refresh tokens.
+
+### Session expiry and cleanup
+
+The app checks expiry before granting access to a session or its draft. Logout or demo exit removes the current session and its draft, including any simulated contribution and booking stored in the draft. Access using an expired session ID is refused and removes that expired session if it is still present. Each new registered or demo session also removes up to 100 expired sessions, starting with the oldest. SQLite deletes their associated drafts through the session foreign key. Unvisited expired rows can remain until a session start cleans them up. This is request-driven row deletion. There is no scheduled deletion or guarantee of immediate removal from storage media.
 
 This store supports a single Render instance with multiple workers. A redeploy or loss of ephemeral storage can require users to sign in again. Multiple instances would need a shared session store. Render cookies require HTTPS and use HttpOnly and SameSite=Lax.
 

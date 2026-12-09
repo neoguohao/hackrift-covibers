@@ -19,6 +19,7 @@ from ..wastematch.contracts import RecognitionResult
 # Registered sessions always store a nonempty Fernet token.
 _DEMO_TOKEN = b""
 _SESSION_SECONDS = 3600
+_EXPIRED_SESSION_BATCH = 100
 
 
 @dataclass(frozen=True)
@@ -167,8 +168,15 @@ def _start_session(token: bytes, expires_at: int) -> None:
     handle = secrets.token_urlsafe(32)
     now = int(time.time())
     with _database() as db:
-        db.execute("DELETE FROM sessions WHERE expires <= ? OR id = ?",
-                   (now, _digest(session.get("sid", ""))))
+        # Session starts sweep a bounded batch. The foreign key also removes each draft.
+        db.execute("CREATE INDEX IF NOT EXISTS sessions_by_expiry ON sessions (expires)")
+        db.execute(
+            "DELETE FROM sessions WHERE id IN "
+            "(SELECT id FROM sessions WHERE expires <= ? ORDER BY expires LIMIT ?)",
+            (now, _EXPIRED_SESSION_BATCH),
+        )
+        if "sid" in session:
+            db.execute("DELETE FROM sessions WHERE id = ?", (_digest(session["sid"]),))
         db.execute("INSERT INTO sessions (id, token, expires) VALUES (?, ?, ?)", (
             _digest(handle), token, min(expires_at, now + _SESSION_SECONDS),
         ))
