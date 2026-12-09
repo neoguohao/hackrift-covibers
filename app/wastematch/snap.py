@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import secrets
 import sqlite3
 
 from flask import Blueprint, abort, current_app, redirect, render_template, request, session, url_for
@@ -264,7 +265,8 @@ def _booking_offer(scenario, period, contribution=None):
 
 def _confirm_booking(view, offer, draft=None):
     if not offer or request.form.get("offer") != offer or request.form.get("confirm") != "yes":
-        retry_url = url_for("snap.sample_collection") if draft is None else url_for("snap.pool")
+        retry_url = (url_for("snap.sample_collection") if draft is None
+                     else url_for("snap.pool", **view["selection"]))
         return render_template("snap/collection_changed.html", retry_url=retry_url), 400
     scenario = view["scenario"]
     if view.get("personal"):
@@ -280,6 +282,7 @@ def _confirm_booking(view, offer, draft=None):
     # A refresh or replay for the same pool identifies the same simulation.
     if session.get("collection_booking") != booking:
         session["collection_booking"] = booking
+        session["collection_playback_id"] = secrets.token_urlsafe(16)
     return redirect(url_for("snap.tracking"), 303)
 
 
@@ -305,7 +308,8 @@ def tracking(demo: bool):
     # One illustrative clock, advancing five simulated minutes per four seconds of playback.
     schedule = [{**outlet, "arrival": 9 * 60 + stop * 5, "elapsed": stop * 4000}
                 for stop, outlet in enumerate(stops, start=1)]
-    playback_key = hashlib.sha256(f"{session['sid']}:{booking['offer']}".encode()).hexdigest()
+    playback_id = session.get("collection_playback_id", booking["offer"])
+    playback_key = hashlib.sha256(f"{session['sid']}:{playback_id}".encode()).hexdigest()
     return render_template("snap/tracking.html", scenario=scenario, schedule=schedule, personal_booking=personal,
                            period=period, playback_key=playback_key, category_names=CATEGORY_NAMES)
 

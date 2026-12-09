@@ -811,7 +811,10 @@ def test_selected_booking_requires_a_current_eligible_pool(client):
     seed_recognition(client, "coffee_grounds")
     form = booking_form(client.get("/pool"))
     assert client.post("/pool?pool=3", data=form).status_code == 404
-    assert client.post("/pool?pool=2", data=form).status_code == 400
+    rejected = client.post("/pool?pool=2", data=form)
+    assert rejected.status_code == 400
+    assert b'href="/pool?pool=2">Review current pool</a>' in rejected.data
+    assert client.get("/collection/tracking").location == "/pool/sample"
     assert client.post("/pool?view=walkthrough", data=form).status_code == 400
     seed_recognition(client, "fruit_veg")
     page = client.get("/pool")
@@ -928,6 +931,39 @@ def tracking_data(page):
     return json.loads(re.search(rb'id="tracking-data">(.*?)</script>', page.data, re.DOTALL)[1])
 
 
+def test_tracking_progress_key_changes_only_when_booking_or_session_changes(client, monkeypatch):
+    register_session(client)
+    seed_recognition(client, "coffee_grounds")
+
+    def book(path):
+        assert client.post(path, data=booking_form(client.get(path))).status_code == 303
+        return tracking_data(client.get("/collection/tracking"))["key"]
+
+    first = book("/pool?pool=1")
+    assert book("/pool?pool=1") == first
+    second = book("/pool?pool=2")
+    assert second != first
+    replacement = book("/pool?pool=1")
+    assert replacement not in {first, second}
+    assert book("/pool?pool=1") == replacement
+
+    logout_csrf = csrf(client, "/pool")
+    with monkeypatch.context() as patch:
+        provider = SimpleNamespace(auth=SimpleNamespace(admin=SimpleNamespace(sign_out=lambda *a, **k: None)))
+        patch.setattr(import_module("app.auth"), "get_supabase", lambda: provider)
+        assert client.post("/logout", data={"csrf_token": logout_csrf}).status_code == 303
+    assert client.get("/collection/tracking").location == "/login"
+    register_session(client)
+    seed_recognition(client, "coffee_grounds")
+    assert book("/pool?pool=1") not in {first, second, replacement}
+
+    guest = client.application.test_client()
+    enter_demo(guest)
+    assert guest.post("/pool/sample", data=booking_form(guest.get("/pool/sample"))).status_code == 303
+    guest_key = tracking_data(guest.get("/collection/tracking"))["key"]
+    assert guest_key != tracking_data(client.get("/collection/tracking"))["key"]
+
+
 @pytest.mark.parametrize("guest", [False, True])
 def test_personal_collection_books_one_validated_snapshot(client, monkeypatch, offline_provider, guest):
     from app.wastematch.simulation import latest_complete_week
@@ -967,7 +1003,7 @@ def test_personal_collection_books_one_validated_snapshot(client, monkeypatch, o
     booking = booking_form(pool_page)
     rejected = client.post("/pool", data={**booking, "offer": "invalid"})
     assert rejected.status_code == 400
-    assert b'href="/pool">Review current pool</a>' in rejected.data
+    assert b'href="/pool?pool=1">Review current pool</a>' in rejected.data
     assert b'href="#pool-booking">Review simulated booking</a>' in pool_page.data
     assert client.post("/pool?view=dataset", data=booking).status_code == 400
     assert client.post("/pool", data={**booking, "confirm": ""}).status_code == 400
