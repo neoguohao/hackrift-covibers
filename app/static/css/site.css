@@ -248,10 +248,11 @@ h2 {
 
 .problem {
     padding-block: clamp(3rem, 6vw, 5rem);
+    background: #edf2d3;
 }
 
 .feature-stat {
-    --card: #eef1e4;
+    --card: #fffdf6;
 }
 
 .feature .stat {
