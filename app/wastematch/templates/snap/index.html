@@ -19,7 +19,7 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             {% if demo %}
             <p class="snap-help">Guest sessions use the bundled sample photo and simulated recognition.</p>
-            <label><input type="checkbox" name="photo_source" value="sample" required> Use sample photo</label>
+            <label><input type="checkbox" name="photo_source" value="sample" required> Use the fruit and vegetables sample photo</label>
             {% else %}
             <fieldset class="snap-source">
                 <legend>Photo source</legend>
@@ -43,7 +43,7 @@
         </form>
     </div>
     <figure class="snap-preview">
-        <figcaption id="preview-label">Sample photo</figcaption>
+        <figcaption id="preview-label">{{ "Fruit and vegetables sample photo" if demo else "Sample photo" }}</figcaption>
         <img id="photo-preview" src="{{ url_for('static', filename=sample_image) }}"
              data-sample-src="{{ url_for('static', filename=sample_image) }}"
              alt="Produce gathered in a kitchen crate">

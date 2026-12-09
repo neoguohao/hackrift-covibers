@@ -31,6 +31,14 @@
         <p>No sample analytics are available for {{ category_names[effective_category] | lower }}.</p>
         {% elif not scenario.ready %}
         <p>This simulated group is below its collection minimum. Its waste and fees are excluded from potential diversion and savings.</p>
+        <dl class="snap-result-details">
+            <dt>Combined sample quantity</dt><dd>{{ scenario.total_kg }} kg</dd>
+            <dt>Simulated collection minimum</dt><dd>{{ scenario.min_load_kg }} kg</dd>
+            <dt>Remaining to reach the minimum</dt><dd>{{ (scenario.min_load_kg - scenario.total_kg) | round(3) }} kg</dd>
+        </dl>
+        <p>Your session’s waste weight is separate from these figures.</p>
+        {% if manual_category %}<p class="snap-help">The waste category is user-provided and unverified.</p>{% endif %}
+        <p>Weekly impact shows the qualifying groups across the full sample dataset.</p>
         {% else %}
         <p>Sample analytics are unavailable for this collection scenario.</p>
         {% endif %}

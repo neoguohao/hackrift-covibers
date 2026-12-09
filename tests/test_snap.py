@@ -713,3 +713,35 @@ def test_old_drafts_cannot_bypass_recognition_safeguards(client, category, sourc
     if source == "unavailable":
         assert confirm_category(client, "bread").status_code == 303
         assert b"Explore collection pools" in client.get("/match").data
+
+
+def test_demo_walkthrough_from_landing_to_weekly_impact(client, offline_provider):
+    def follow(page, label):
+        href = re.search(rb'href="([^"]+)">' + label + rb"</a>", page.data)[1].decode()
+        response = client.get(href)
+        assert response.status_code == 200
+        return response
+
+    enter_demo(client)
+    snap = follow(client.get("/demo"), b"Open Snap")
+    assert b"Use the fruit and vegetables sample photo" in snap.data
+    assert b'name="photo"' not in snap.data
+    assert b"Week 49" in client.get("/analytics/weekly").data
+    assert post_snap(client, weight="987.6").location == "/snap/results"
+    results = client.get("/snap/results")
+    assert b"Simulated demo result" in results.data and b"Fruit and vegetables" in results.data
+    match = follow(results, b"Find matching recyclers")
+    pool = follow(match, b"Explore collection pools")
+    assert map_data(pool)["total_kg"] == 72.9
+    assert b"7.1 kg" in pool.data and b"Use the collection summary" in pool.data
+    analytics = follow(pool, b"View analytics")
+    for value in (b"72.9 kg", b"80.0 kg", b"7.1 kg", b"excluded from potential diversion"):
+        assert value in analytics.data
+    weekly = follow(analytics, b"View weekly impact")
+    assert b"1,088.8 kg" in weekly.data and b"S$1,580.00" in weekly.data
+    assert all(b"987.6 kg" not in page.data for page in (analytics, weekly))
+    assert confirm_category(client, "bread").status_code == 303
+    assert post_snap(client, weight="1").status_code == 303
+    fresh = client.get("/snap/results").data
+    assert b"Fruit and vegetables" in fresh and b"Selected manually" not in fresh
+    assert not offline_provider

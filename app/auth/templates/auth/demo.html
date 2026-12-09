@@ -7,8 +7,12 @@
 <section class="container auth-layout" aria-labelledby="demo-title">
     <div class="auth-panel">
         <h1 id="demo-title">Demo session</h1>
-        <p>You’re using WasteMatch as a guest.</p>
-        <p>Try Snap with the sample photo, then explore Match and Pool. Live matching and collection are still in development.</p>
+        <p>You’re using WasteMatch as a guest. The bundled produce photo uses simulated recognition.</p>
+        <ol>
+            <li>Open Snap, select the fruit and vegetables sample, and enter a weight in kilograms.</li>
+            <li>Analyse the photo, then choose <strong>Find matching recyclers</strong> and <strong>Explore collection pools</strong>.</li>
+            <li>Open <strong>View analytics</strong> to see the group’s collection shortfall. Choose <strong>View weekly impact</strong> for the seven-day comparison.</li>
+        </ol>
         <a class="button" href="{{ url_for('snap.index') }}">Open Snap</a>
     </div>
 </section>

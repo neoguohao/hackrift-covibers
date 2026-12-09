@@ -229,7 +229,7 @@ def test_try_demo_starts_restricted_guest_session(client, provider, entry):
     page = client.get("/demo")
     assert page.status_code == 200
     assert b'<h1 id="demo-title">Demo session</h1>' in page.data
-    assert b"still in development" in page.data
+    assert b"bundled produce photo uses simulated recognition" in page.data
     assert b'href="/#how-it-works"' not in page.data
     for view in (page, client.get("/")):
         assert b"Demo session" in view.data

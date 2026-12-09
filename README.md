@@ -26,6 +26,10 @@ Choose **Try Demo** on the home, login or signup page to start a guest session. 
 
 Demo sessions expire one hour after creation. Each has its own opaque handle in the existing server-side session store and carries no Supabase token. Demo entry and logout are CSRF-protected POST requests. Registered account routes still require a Supabase-verified identity. The app can use the server-side `is_demo_session()` check in future demo routes to select fixture data and keep guest access separate from registered users' data.
 
+For the judge walkthrough, select the bundled fruit and vegetables photo in Snap, enter a weight and choose **Analyse waste**. Follow **Find matching recyclers**, **Explore collection pools**, **View analytics**, and **View weekly impact**. The selected produce group illustrates a below-minimum collection opportunity. The weekly dashboard shows qualifying groups across the bundled dataset. Entered weight stays separate from both simulations. The walkthrough works with the map and chart text summaries when external assets are unavailable.
+
+To add a sample, supply the original approved JPEG or PNG and the reviewed recognition answer corresponding to the exact file bytes. Coffee grounds and bread are still awaiting approved photos and matching answers. Renaming a different photo or reusing its answer does not create a valid fixture.
+
 ## Log waste with Snap
 
 Open **Snap** from **My Account** or the demo page. Registered users can upload a JPEG or PNG and preview it in their browser, or choose the bundled sample photo. Demo guests use the bundled sample. Enter a weight greater than 0 kg and up to 1,000 kg, then choose **Analyse waste**.
