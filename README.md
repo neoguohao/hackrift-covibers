@@ -18,6 +18,26 @@ Gunicorn is installed on Linux for deployment. On Windows, pip skips it and the 
 
 Use **Log in** or **Sign up** on the landing page. Successful login opens **My account**, which shows the identity verified by Supabase and a **Log out** button.
 
+## Configure photo recognition
+
+The recognition service is available to Python callers as `app.wastematch.ai.analyse_photo(image_bytes, mime_type="image/jpeg")` inside a Flask application context. Snap has no upload page yet. Set these values in the local `.env` or in Render's Environment settings. Process settings take precedence.
+
+| Setting | Purpose |
+| --- | --- |
+| `RECOGNITION_MODE` | Defaults to `mock` for offline demos. Use `gemini` for real recognition or `auto` for real recognition with controlled demo fallback. |
+| `GEMINI_API_KEY` | Server-side Gemini API key for `gemini` and `auto`. Leave blank in mock mode. |
+| `GEMINI_MODEL` | Defaults to `gemini-3.5-flash-lite`. Select an image-capable model available to your project. |
+
+Both providers accept single-frame JPEG or PNG bytes, up to 5 MiB, 4096 pixels on either edge and 12 million pixels total. Invalid images raise `ValueError` before provider selection. Gemini receives the original image bytes. The provider has an eight-second budget, with up to two attempts, each limited to four seconds.
+
+Mock mode recognises the exact file `app/static/images/kitchen-produce.jpg` as a scripted fruit-and-vegetable example. A resized or re-encoded copy counts as an unknown image. Auto mode can use that fixture after a timeout, rate limit or temporary outage. Unknown images, provider configuration errors and malformed responses receive manual selection guidance when recognition is unavailable.
+
+Every result contains `waste_type`, `contaminants`, `clean_enough`, `tip`, `ai_ok` and `source`. Only validated Gemini results have `source=gemini` and `ai_ok=True`. Display **Simulated demo result** for `source=mock`. For `source=unavailable`, prompt for manual selection and treat cleanliness as undetermined.
+
+The current labels cover coffee grounds, bread, okara, spent grain, fruit and vegetables, mixed cooked food and a single non-food category. The team should agree on recyclable material categories before using these labels for matching. `match_recyclers` and `build_pools` are inherited stubs with fixed example data.
+
+A future Snap POST route must verify the user with `login_required` and explicitly apply CSRF protection to its blueprint before recognition. Set a request-specific multipart body limit before reading the form (allowing for multipart overhead), enforce the 5 MiB file limit while reading, and report validation errors to the user. Keep the existing 64 KiB global limit for authentication forms. Explain that real and auto modes send the photo to Gemini before users submit it.
+
 ## Configure Supabase
 
 If you don't already have a local `.env`, copy `.env.example` to `.env`. Fill in `SUPABASE_URL` with the HTTPS project URL, `SUPABASE_PUBLISHABLE_KEY` with the project's publishable key, and `FLASK_SECRET_KEY` with a securely generated random value. Keep the completed file local. Process environment variables take precedence over it.

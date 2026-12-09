@@ -15,6 +15,9 @@ def load_configuration(app: Flask) -> None:
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         MAX_CONTENT_LENGTH=64 * 1024,
+        RECOGNITION_MODE=os.environ.get("RECOGNITION_MODE", local.get("RECOGNITION_MODE", "mock")),
+        GEMINI_API_KEY=os.environ.get("GEMINI_API_KEY", local.get("GEMINI_API_KEY")),
+        GEMINI_MODEL=os.environ.get("GEMINI_MODEL", local.get("GEMINI_MODEL", "gemini-3.5-flash-lite")),
         SECRET_KEY=os.environ.get("FLASK_SECRET_KEY", local.get("FLASK_SECRET_KEY")),
         SUPABASE_URL=os.environ.get("SUPABASE_URL", local.get("SUPABASE_URL")),
         SUPABASE_PUBLISHABLE_KEY=os.environ.get(
