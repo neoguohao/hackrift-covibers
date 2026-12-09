@@ -32,6 +32,16 @@ class CollectionPool(TypedDict):
     lon: float
 
 
+class BuiltPool(CollectionPool):
+    """A pool from build_pools. outlets holds outlet IDs, matching the outlet_kg keys."""
+    waste_type: WasteType
+    outlet_names: list[str]
+    outlet_kg: dict[str, float]
+    min_load_kg: float
+    pickup_fee_sgd: float | None
+    ready: bool
+
+
 class ImpactSummary(TypedDict):
     kg_diverted: float
     cost_alone: float

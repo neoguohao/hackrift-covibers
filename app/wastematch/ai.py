@@ -2,10 +2,12 @@
 
 import asyncio
 import csv
+from datetime import date, timedelta
 import hashlib
 from io import BytesIO
 import json
 import logging
+import math
 from pathlib import Path
 import re
 import time
@@ -16,7 +18,9 @@ from google.genai import errors, types
 import httpx
 from PIL import Image
 
-from .contracts import WASTE_TYPES as AGREED_WASTE_TYPES, RecognitionResult, RecyclerMatch
+from .contracts import (
+    WASTE_TYPES as AGREED_WASTE_TYPES, BuiltPool, RecognitionResult, RecyclerMatch,
+)
 
 logger = logging.getLogger(__name__)
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -237,6 +241,37 @@ WASTE_NAMES = {
 }
 
 
+def _number(value):
+    """A finite float, or None for blanks and junk such as 'lots' or 'nan'."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _recycler_options(rows, waste_type):
+    """Recyclers whose waste_type cell lists this type: smallest min_load_kg first.
+
+    Each company appears once, with its smallest minimum for this type. Returns
+    [{"company", "min_load_kg", "pickup_fee_sgd"}]; the fee is None if missing.
+    """
+    best = {}
+    for row in rows:
+        company = str(row.get("company") or "").strip()
+        accepted = {part.strip() for part in re.split(r"[;|]", str(row.get("waste_type") or ""))}
+        if not company or waste_type not in accepted:
+            continue
+        min_load = _number(row.get("min_load_kg"))
+        if min_load is None or min_load <= 0:
+            logger.warning("Skipping recycler row with an invalid min_load_kg")
+            continue
+        if company not in best or min_load < best[company]["min_load_kg"]:
+            best[company] = {"company": company, "min_load_kg": min_load,
+                             "pickup_fee_sgd": _number(row.get("pickup_fee_sgd"))}
+    return sorted(best.values(), key=lambda option: (option["min_load_kg"], option["company"]))
+
+
 def match_recyclers(waste_type) -> list[RecyclerMatch]:
     """Recyclers in recyclers.csv (NEA's list) that accept this waste type, smallest minimum load first.
 
@@ -251,37 +286,101 @@ def match_recyclers(waste_type) -> list[RecyclerMatch]:
     except FileNotFoundError:
         logger.warning("Recycler list not found at %s", RECYCLERS_CSV)
         return []
-    best = {}  # company -> smallest min_load_kg for this waste type
-    for row in rows:
-        company = (row.get("company") or "").strip()
-        accepted = {part.strip() for part in re.split(r"[;|]", row.get("waste_type") or "")}
-        if not company or waste_type not in accepted:
-            continue
+    return [
+        {"company": option["company"], "reason": f"Listed by NEA as accepting {name}."}
+        for option in _recycler_options(rows, waste_type)
+    ]
+
+
+# ---------------- pooled collection ----------------
+
+def _km(a, b):
+    """Straight-line distance in km between two (lat, lon) points (haversine)."""
+    lat1, lon1, lat2, lon2 = map(math.radians, (*a, *b))
+    h = (math.sin((lat2 - lat1) / 2) ** 2
+         + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2)
+    return 2 * 6371 * math.asin(math.sqrt(h))
+
+
+def _is_clean(value):
+    """Accept True from code and 'True'/'true' straight from a CSV."""
+    return value is True or str(value).strip().lower() == "true"
+
+
+def build_pools(outlets, logs, recyclers, radius_km=1.0, window_days=7) -> list[BuiltPool]:
+    """Group nearby outlets with the same waste type into shared pickups. No AI, deterministic.
+
+    1. Clean logs from the last `window_days` (counting back from the latest date in
+       `logs`) are summed per outlet and waste type. not_food/unknown are skipped.
+    2. Each waste type uses the recycler with the smallest min_load_kg (same rule as
+       match_recyclers) from `recyclers`. A type with no recycler is skipped.
+    3. Greedy: the unassigned outlet with the most kg is the seed. Unassigned outlets
+       within `radius_km` of the seed join, nearest first, until the pool reaches the
+       minimum. Repeat until every outlet is in a pool. A big outlet can pool alone.
+    `outlets` are outlet IDs (as d's impact.py expects); `outlet_names` are for display.
+    """
+    if not isinstance(window_days, int) or window_days < 1:
+        raise ValueError("window_days must be a whole number of days, at least 1")
+    places = {}
+    for outlet in outlets:
+        lat, lon = _number(outlet.get("lat")), _number(outlet.get("lon"))
+        if outlet.get("outlet_id") and lat is not None and lon is not None:
+            places[str(outlet["outlet_id"])] = (str(outlet.get("name") or outlet["outlet_id"]), lat, lon)
+
+    dated = []
+    for log in logs:
         try:
-            min_load = float(row["min_load_kg"])
-        except (KeyError, TypeError, ValueError):
-            logger.warning("Skipping recycler row with an invalid min_load_kg")
+            dated.append((date.fromisoformat(str(log["date"])), log))
+        except (KeyError, ValueError):
+            logger.warning("Skipping a log row without a valid date")
+    if not dated:
+        return []
+    first_day = max(day for day, _ in dated) - timedelta(days=window_days - 1)
+
+    kg_by_type = {}  # waste_type -> {outlet_id: kg}
+    for day, log in dated:
+        waste_type, outlet_id, kg = log.get("waste_type"), str(log.get("outlet_id")), _number(log.get("kg"))
+        if day < first_day or not _is_clean(log.get("clean")) or waste_type not in WASTE_NAMES:
             continue
-        best[company] = min(min_load, best.get(company, min_load))
-    return [
-        {"company": company, "reason": f"Listed by NEA as accepting {name}."}
-        for company in sorted(best, key=lambda company: (best[company], company))
-    ]
+        if outlet_id not in places or kg is None or kg <= 0:
+            logger.warning("Skipping a log row with an unknown outlet or invalid kg")
+            continue
+        per_outlet = kg_by_type.setdefault(waste_type, {})
+        per_outlet[outlet_id] = per_outlet.get(outlet_id, 0.0) + kg
 
-
-# ---------------- still a stub (next step) ----------------
-
-def build_pools(outlets, logs, recyclers):
-    """Group nearby outlets with the same waste type into shared pickups."""
-    return [
-        {
-            "recycler": "A1 Environment",
-            "waste_type": "coffee_grounds",
-            "outlets": ["Café A", "Café B", "Café C"],
-            "total_kg": 12.0,
-            "min_load_kg": 10.0,
-            "ready": True,
-            "lat": 1.2764,
-            "lon": 103.8446,
-        }
-    ]
+    pools = []
+    for waste_type in WASTE_NAMES:  # fixed order, so the result is always the same
+        per_outlet = kg_by_type.get(waste_type)
+        options = _recycler_options(recyclers, waste_type) if per_outlet else []
+        if not options:
+            continue
+        recycler = options[0]
+        minimum = recycler["min_load_kg"]
+        left = sorted(per_outlet, key=lambda o: (-per_outlet[o], o))  # most kg first
+        while left:
+            seed = left.pop(0)
+            members, total = [seed], per_outlet[seed]
+            nearby = sorted((_km(places[seed][1:], places[o][1:]), o) for o in left)
+            for distance, other in nearby:
+                if total >= minimum or distance > radius_km:
+                    break
+                members.append(other)
+                left.remove(other)
+                total += per_outlet[other]
+            outlet_kg = {o: round(per_outlet[o], 1) for o in members}
+            total_kg = round(sum(outlet_kg.values()), 1)
+            pools.append({
+                "recycler": recycler["company"],
+                "waste_type": waste_type,
+                "outlets": members,
+                "outlet_names": [places[o][0] for o in members],
+                "outlet_kg": outlet_kg,
+                "total_kg": total_kg,
+                "min_load_kg": minimum,
+                "pickup_fee_sgd": recycler["pickup_fee_sgd"],
+                "ready": total_kg >= minimum,
+                # kg-weighted centre: the pickup point leans towards the bigger outlets
+                "lat": round(sum(places[o][1] * per_outlet[o] for o in members) / total, 5),
+                "lon": round(sum(places[o][2] * per_outlet[o] for o in members) / total, 5),
+            })
+    return pools
