@@ -27,6 +27,10 @@
             <article class="feature feature-stat">
                 <p class="stat">790,000 t</p>
                 <p>of food waste generated in Singapore in 2025. Only 18% was recycled; the other 82% was incinerated.</p>
+                <div class="split-bar" role="img" aria-label="18% recycled, 82% incinerated">
+                    <span class="split-recycled">18%</span>
+                    <span class="split-burned">82% burned</span>
+                </div>
             </article>
             <article class="feature feature-stat">
                 <p class="stat">Too small to collect</p>
@@ -52,18 +56,64 @@
         <p>The planned demo will use simulated recognition and sample data.</p>
         <div class="features">
             <article class="feature feature-snap">
+                <div class="feature-top">
+                    <span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span>
+                    <span class="step">Step 1</span>
+                </div>
                 <h3>Snap</h3>
                 <p>Upload a photo of waste for simulated AI-assisted identification.</p>
             </article>
             <article class="feature feature-match">
+                <div class="feature-top">
+                    <span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l-3 5h5"/><path d="M4 9a8 8 0 0 1 14-3"/><path d="M17 20l3-5h-5"/><path d="M20 15a8 8 0 0 1-14 3"/></svg></span>
+                    <span class="step">Step 2</span>
+                </div>
                 <h3>Match</h3>
                 <p>Discover suitable recycling partners based on the waste category.</p>
             </article>
             <article class="feature feature-pool">
+                <div class="feature-top">
+                    <span class="feature-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h12v9H2z"/><path d="M14 10h4l3 3v3h-7z"/><circle cx="6" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg></span>
+                    <span class="step">Step 3</span>
+                </div>
                 <h3>Pool</h3>
                 <p>Combine waste from nearby businesses for shared collection.</p>
             </article>
         </div>
     </div>
 </section>
+
+{% if week %}
+<section class="impact" id="impact" aria-labelledby="impact-title">
+    <div class="container">
+        <p class="eyebrow">Pooling in numbers</p>
+        <h2 id="impact-title">Share the truck, share the fee</h2>
+        <p class="impact-note">Simulated data: {{ week.outlets }} fictional outlets in Tanjong Pagar, {{ week.start.day }} {{ week.start.strftime("%b") }} to {{ week.end.day }} {{ week.end.strftime("%b %Y") }}.</p>
+        <div class="impact-grid">
+            <article class="impact-card">
+                <p class="impact-label">Food waste recycled</p>
+                <p class="impact-figure"><span class="before">{{ "{:,.0f}".format(week.potential_kg_alone) }} kg</span> <span class="arrow" aria-hidden="true">→</span> {{ "{:,.0f}".format(week.potential_kg_pooled) }} kg</p>
+                <p class="impact-caption">each outlet alone, then pooled</p>
+            </article>
+            <article class="impact-card">
+                <p class="impact-label">Pickup cost per outlet</p>
+                <p class="impact-figure"><span class="before">S${{ "%.2f"|format(week.avg_separate_cost_per_participant_sgd) }}</span> <span class="arrow" aria-hidden="true">→</span> S${{ "%.2f"|format(week.avg_pooled_cost_per_participant_sgd) }}</p>
+                <p class="impact-caption">{{ "%g"|format(week.saving_pct) }}% cheaper with a shared pickup</p>
+            </article>
+            <article class="impact-card">
+                <p class="impact-label">Truck trips</p>
+                <p class="impact-figure"><span class="before">{{ week.attempted_bookings }}</span> <span class="arrow" aria-hidden="true">→</span> {{ week.pickups_pooled }}</p>
+                <p class="impact-caption">{{ week.comparison_participants }} of {{ week.outlets }} outlets can recycle when pooled</p>
+            </article>
+        </div>
+        <div class="impact-actions">
+            {% if demo_available and session_kind == "anonymous" %}
+            {% include "auth/_try_demo.html" %}
+            {% else %}
+            <a class="button" href="{{ url_for('snap.weekly_analytics') }}">See the weekly impact</a>
+            {% endif %}
+        </div>
+    </div>
+</section>
+{% endif %}
 {% endblock %}
