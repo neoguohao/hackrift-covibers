@@ -1,0 +1,11 @@
+{
+  "4ec0c36bb7a77b08ccc7bfae4b16f6533a9f8e5aaf5042c7c7c9be534a528cc0": {
+    "waste_type": "fruit_veg",
+    "contaminants": [
+      "plastic",
+      "metal can"
+    ],
+    "clean_enough": false,
+    "tip": "Remove the plastic items and metal can from the fruit and vegetable waste."
+  }
+}

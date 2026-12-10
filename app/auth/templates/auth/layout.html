@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block extra_head %}
+    <link rel="stylesheet" href="{{ url_for('auth.static', filename='auth.css') }}">
+    <script src="{{ url_for('auth.static', filename='password-visibility.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+<section class="container auth-layout" aria-labelledby="auth-title">
+    <div class="auth-panel">
+        <h1 id="auth-title">{% block auth_title %}{% endblock %}</h1>
+        {% for message in get_flashed_messages() %}
+        <p class="auth-notice" role="status">{{ message }}</p>
+        {% endfor %}
+        {% if error %}<p class="auth-notice" role="alert">{{ error }}</p>{% endif %}
+        <form class="auth-form" method="post" action="{{ request.path }}" aria-labelledby="auth-title">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% block fields %}{% endblock %}
+            <button class="button auth-submit" type="submit">{{ self.auth_title() }}</button>
+        </form>
+
+        <p class="auth-alternate">{% block alternate %}{% endblock %}</p>
+        <div class="auth-demo">
+            <p>Explore WasteMatch without creating an account.</p>
+            {% include "auth/_try_demo.html" %}
+        </div>
+    </div>
+    <img class="auth-photo" src="{{ url_for('static', filename='images/kitchen-produce.jpg') }}"
+         width="1448" height="1086" alt="" loading="lazy">
+</section>
+{% endblock %}

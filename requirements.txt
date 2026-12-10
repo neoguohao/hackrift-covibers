@@ -1,1 +1,8 @@
 Flask>=3.1,<4
+cryptography>=46,<52
+google-genai>=1.75,<1.76
+gunicorn>=27.0.1,<28; sys_platform != "win32"
+httpx>=0.28,<0.29
+Pillow==13.0.0
+python-dotenv>=1.1,<2
+supabase>=2.34.1,<3

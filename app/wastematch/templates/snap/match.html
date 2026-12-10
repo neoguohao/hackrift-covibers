@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "snap/_recognition.html" import source_label, category_provenance, assessment %}
+{% block title %}Match | WasteMatch{% endblock %}
+{% block extra_head %}
+    <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
+{% endblock %}
+
+{% block content %}
+<section class="container snap-layout snap-subpage" aria-labelledby="match-title">
+    <div class="snap-panel">
+        <h1 id="match-title">Match</h1>
+        {% if not draft %}
+        <p>There’s no waste result in this session. Analyse a photo in Snap to continue.</p>
+        <a class="button" href="{{ url_for('snap.index') }}">Go to Snap</a>
+        {% else %}
+        <dl class="snap-result-details">
+            <dt>Category for matching</dt>
+            <dd>{{ category_names.get(effective_category, "Unknown") }}{{ category_provenance(source, manual_category) }}</dd>
+            <dt>Waste weight</dt>
+            <dd>{{ draft.weight_kg }} kg</dd>
+            <dt>Original recognition source</dt>
+            <dd>{{ source_label(source) }}</dd>
+            <dt>Original contamination assessment</dt>
+            <dd>{{ assessment(draft.recognition, source) }}</dd>
+            {% if source != "unavailable" and draft.recognition.contaminants %}
+            <dt>Reported contaminants</dt>
+            <dd><ul>{% for contaminant in draft.recognition.contaminants %}<li>{{ contaminant }}</li>{% endfor %}</ul></dd>
+            {% endif %}
+        </dl>
+        {% if category_changed %}
+        <p class="snap-help">The original assessment may not apply to the category you confirmed.</p>
+        {% endif %}
+        <a class="button button-secondary snap-result-action" href="{{ url_for('snap.results') }}">{{ "Back to recognition results" if effective_category else "Confirm waste category" }}</a>
+        {% endif %}
+    </div>
+    {% if draft %}
+    <div class="snap-panel">
+        <h2>Recycler matches</h2>
+        <p class="snap-help">Demo data only. Minimum weights and fees are simulated. Verify acceptance and collection requirements directly with a recycler.</p>
+        {% if not effective_category %}
+        <p>Confirm that the photo shows food waste and choose a category on the results page to explore compatible recyclers.</p>
+        {% elif not matches %}
+        <p>No recycler matches with valid terms are available for this category.</p>
+        {% else %}
+        <ul class="match-list">
+            {% for match in matches %}
+            <li>
+                <h3>{{ match.company }}</h3>
+                <p>{{ match.reason }}</p>
+                <p>Simulated minimum {{ "%g" | format(match.min_load_kg) }} kg · Simulated pickup fee S${{ "%.2f" | format(match.pickup_fee_sgd) }}</p>
+            </li>
+            {% endfor %}
+        </ul>
+        <p>Matches indicate category compatibility only. Collection suitability requires a separate check of weight, contamination and the recycler’s requirements.</p>
+        {% endif %}
+        {% if matches %}
+        <a class="button snap-result-action" href="{{ url_for('snap.pool') }}">Explore collection pools</a>
+        {% endif %}
+        {% if effective_category == "coffee_grounds" %}
+        <a class="button button-secondary" href="{{ url_for('snap.pool', view='walkthrough') }}">View 12 kg walkthrough</a>
+        {% endif %}
+        {% if demo %}
+        <p class="snap-help snap-result-action">Your demo selections are temporary and expire with this session.</p>
+        {% endif %}
+    </div>
+    {% endif %}
+</section>
+{% endblock %}

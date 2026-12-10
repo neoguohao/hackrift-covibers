@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% from "snap/_recognition.html" import source_label, category_provenance, assessment %}
+{% block title %}Recognition results | WasteMatch{% endblock %}
+{% block extra_head %}
+    <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
+{% endblock %}
+
+{% block content %}
+<section class="container snap-layout snap-subpage" aria-labelledby="results-title">
+    <div class="snap-panel">
+        <h1 id="results-title">Recognition results</h1>
+        {% if draft %}
+        <p class="snap-notice">{{ source_label(source) }}</p>
+        <dl class="snap-result-details">
+            <dt>Recognised category</dt>
+            <dd>{{ category_names.get(recognised_category, "Unknown") }}</dd>
+            <dt>Waste weight</dt>
+            <dd>{{ draft.weight_kg }} kg</dd>
+            <dt>Reported contaminants</dt>
+            <dd>
+                {% if source == "unavailable" %}Undetermined
+                {% elif draft.recognition.contaminants %}
+                <ul>{% for item in draft.recognition.contaminants %}<li>{{ item }}</li>{% endfor %}</ul>
+                {% else %}None reported{% endif %}
+            </dd>
+            <dt>Cleanliness assessment</dt>
+            <dd>{{ assessment(draft.recognition, source) }}</dd>
+            <dt>Recommendation</dt>
+            <dd>{{ draft.recognition.tip if source != "unavailable" else "Inspect the waste and choose a category manually." }}</dd>
+        </dl>
+        <p class="snap-help">Inspect the waste before relying on this assessment.</p>
+        {% else %}
+        <p>There’s no result in this session. Analyse a photo in Snap to see a result here.</p>
+        {% endif %}
+        <div class="page-actions snap-result-action">
+            {% if draft and not non_food and effective_category %}
+            <a class="button" href="{{ url_for('snap.match') }}">Find matching recyclers</a>
+            {% endif %}
+            <a class="button button-secondary" href="{{ url_for('snap.index') }}">{{ "Retake or replace photo" if draft else "Go to Snap" }}</a>
+        </div>
+    </div>
+    {% if draft and non_food %}
+    <div class="snap-panel">
+        <h2>Replace the photo</h2>
+        <p class="snap-notice{% if error %} snap-error{% endif %}"{% if error %} role="alert"{% endif %}>{{ replace_photo }}</p>
+    </div>
+    {% elif draft %}
+    <div class="snap-panel">
+        <h2>Confirm waste category</h2>
+        {% if source == "unavailable" %}
+        <p>You can classify food waste yourself to explore sample recyclers. Contamination and cleanliness remain undetermined.</p>
+        {% else %}
+        <p>If the recognised category is correct, you can go straight to matching. Confirm saves your choice here. A correction keeps the original assessment on record and is for exploration only.</p>
+        {% endif %}
+        {% if manual_category %}
+        <p role="status">Selected manually: <strong>{{ category_names[manual_category] }}</strong>{{ category_provenance(source, manual_category) }}</p>
+        {% elif confirmed_unchanged %}
+        <p role="status">Confirmed as recognised: <strong>{{ category_names[effective_category] }}</strong>{{ category_provenance(source, manual_category) }}</p>
+        {% endif %}
+        <p>Category for matching: <strong>{{ category_names.get(effective_category, "Choose a category to continue") }}</strong></p>
+        {% if demo %}
+        <p class="snap-help">Your demo selections are temporary and expire with this session.</p>
+        {% endif %}
+        {% if error %}
+        <p class="snap-notice snap-error" role="alert">{{ error }}</p>
+        {% endif %}
+        <form class="snap-form" method="post" action="{{ url_for('snap.results') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="revision" value="{{ draft.revision or '' }}">
+            <div class="snap-field">
+                <label for="category">Waste category</label>
+                <select id="category" name="category" required>
+                    <option value="">Choose a category</option>
+                    {% for category in categories %}
+                    <option value="{{ category }}" {% if category == effective_category %}selected{% endif %}>{{ category_names[category] }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% if source == "unavailable" %}
+            <label><input type="checkbox" name="food_confirmed" value="yes" required> I confirm this photo shows food waste.</label>
+            {% endif %}
+            <button class="button button-secondary" type="submit">Confirm category</button>
+        </form>
+    </div>
+    {% endif %}
+</section>
+{% endblock %}

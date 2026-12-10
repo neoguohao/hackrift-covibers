@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% from "snap/_recognition.html" import category_provenance, assessment %}
+{% macro remaining_weight(total, minimum, ready) -%}
+    {% set shortfall = ([0.0, minimum - total] | max) | round(3) %}
+    {{- "Less than 0.001" if not ready and shortfall == 0 else shortfall }} kg
+{%- endmacro %}
+{% block title %}Pool | WasteMatch{% endblock %}
+{% block extra_head %}
+    <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
+    {% if scenario %}
+    {% include "snap/_pool_assets.html" %}
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+{% if scenario %}
+<section class="container snap-layout snap-subpage pool-layout" aria-labelledby="pool-title">
+    <div class="snap-panel pool-intro">
+        <h1 id="pool-title">{{ "Qualifying collection sample" if independent else "Pool" }}</h1>
+        <p class="snap-notice"><strong>Simulated collection scenario.</strong> Locations and quantities are illustrative. No pickup has been arranged.</p>
+        <p>The recycler collects waste from each participating outlet in one shared trip.</p>
+        {% if walkthrough %}<p>12 kg coffee-grounds walkthrough. The 10 kg minimum applies only to this example.</p>
+        {% else %}<p>Fictional outlet logs for {{ period }}. The map marks each outlet and the geographical centre of the group.</p>{% endif %}
+        {% if independent %}
+        <p>This independent coffee-grounds scenario uses fictional outlet logs. It is separate from your Snap photo and weight.</p>
+        {% else %}
+        {% if personal %}
+        <p>Your confirmed {{ "%g" | format(personal.extra_kg) }} kg is included only in this personal simulation. No sample logs were changed.</p>
+        {% elif contribution_offer %}
+        <p>Your {{ "%g" | format(draft.weight_kg) }} kg for {{ associated.name }} has not been added to this pool.
+            Applying your simulated contribution may change which outlets are grouped together and whether the pool meets the collection minimum.</p>
+        {% else %}
+        <p>Your {{ draft.weight_kg }} kg of {{ category_names[effective_category] | lower }} is separate from this group.
+            No collection eligibility has been confirmed for your waste.</p>
+        {% endif %}
+        <p>Original assessment: {{ assessment(draft.recognition, source) | trim | lower }}.</p>
+        <p>Category for matching: {{ category_names[effective_category] }}{{ category_provenance(source, manual_category) }}.</p>
+        {% if category_changed %}
+        <p class="snap-help">The original assessment may not apply to the category you confirmed.</p>
+        {% endif %}
+        {% if associated and not walkthrough %}
+        <p>Associated sample outlet: <strong>{{ associated.name }}</strong>.
+            {% if not associated_pool %}This outlet has no matching pool for this waste category.
+            {% elif associated_pool == selection.pool %}You’re viewing its sample pool.
+            {% else %}Your outlet is not part of this pool. <a href="{{ url_for('snap.pool', **dict(selection, pool=associated_pool)) }}">View its sample pool</a>.
+            {% endif %}
+        </p>
+        {% endif %}
+        {% endif %}
+        {% if contribution_offer %}
+        <form class="snap-form" method="post" action="{{ url_for('snap.confirm_contribution') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="contribution" value="{{ contribution_offer }}">
+            <button class="button" type="submit">Apply simulated contribution</button>
+        </form>
+        {% endif %}
+        {% if offer or not independent %}
+        <div class="page-actions snap-result-action">
+            {% if offer %}<a class="button" href="#pool-booking">Review simulated booking</a>{% endif %}
+            {% if not independent %}
+            <a class="button button-secondary" href="{{ url_for('snap.match') }}">Back to Match</a>
+            <a class="button button-secondary" href="{{ url_for('snap.outlet') }}">Choose sample outlet</a>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% if groups and groups | length > 1 %}
+        <nav aria-label="Collection opportunities"><ul>
+            {% for group in groups %}
+            <li><a href="{{ url_for('snap.pool', **dict(selection, pool=loop.index)) }}"{% if loop.index == selection.pool %} aria-current="page"{% endif %}>Group {{ loop.index }} · {{ group.location }} · {{ group.total_kg }} kg{% if loop.index == associated_pool %} · Associated pool{% endif %}</a></li>
+            {% endfor %}
+        </ul></nav>
+        {% endif %}
+    </div>
+    {% include "snap/_pool_map.html" %}
+    <div class="snap-panel" aria-labelledby="summary-title">
+        <h2 id="summary-title">Collection summary</h2>
+        {% if adjusted %}
+        <p><a href="{{ url_for('snap.pool', view='dataset') }}">View original dataset pools</a></p>
+        {% endif %}
+        {% if personal and scenario.ready and not personal.before.ready %}
+        <p class="snap-notice">Your {{ "%g" | format(personal.extra_kg) }} kg made this simulated pool ready.</p>
+        {% endif %}
+        <dl class="snap-result-details">
+            <dt>Sample recycler</dt>
+            <dd>{{ scenario.recycler }}</dd>
+            <dt>Pool area</dt>
+            <dd>{{ scenario.location }}</dd>
+            <dt>Waste category</dt>
+            <dd>{{ category_names[scenario.waste_type] }}</dd>
+            {% if personal %}
+            <dt>Original pool quantity</dt><dd>{{ personal.before.total_kg }} kg</dd>
+            <dt>Original shortfall</dt><dd>{{ remaining_weight(personal.before.total_kg, scenario.min_load_kg, personal.before.ready) }}</dd>
+            <dt>Updated simulated pool quantity</dt>
+            {% else %}
+            <dt>Combined sample quantity</dt>
+            {% endif %}
+            {% set display_total = scenario.total_kg | round(2) %}
+            {% set display_minimum = scenario.min_load_kg | round(2) %}
+            <dd>{{ "Less than " ~ display_minimum if not scenario.ready and display_total >= display_minimum else display_total }} kg</dd>
+            <dt>Illustrative collection minimum</dt>
+            <dd>{{ display_minimum }} kg</dd>
+            <dt>Sample readiness</dt>
+            <dd>{{ "Sample minimum met" if scenario.ready else "Sample below minimum" }}</dd>
+            {% if not walkthrough %}
+            <dt>Remaining to reach the minimum</dt>
+            <dd>{{ remaining_weight(scenario.total_kg, scenario.min_load_kg, scenario.ready) }}</dd>
+            {% if personal and scenario.ready %}
+            <dt>Above the minimum</dt><dd>{{ (scenario.total_kg - scenario.min_load_kg) | round(3) }} kg</dd>
+            {% endif %}
+            <dt>Simulated fee for one shared trip</dt>
+            <dd>{{ "S$%.2f" | format(scenario.pickup_fee_sgd) }}</dd>
+            {% endif %}
+        </dl>
+        <h3>Sample F&amp;B businesses</h3>
+        <ul class="pool-outlets">
+            {% for outlet in scenario.outlet_details %}
+            <li><span><strong>{{ outlet.name }}</strong><br>{{ outlet.area }}{% if associated and outlet.id == associated.outlet_id %}<br><strong>Associated sample outlet</strong>{% endif %}</span><span>{{ outlet.kg }} kg{% if not walkthrough %}<br>{{ "S$%.2f" | format(outlet.cost_sgd) }} estimated share{% endif %}</span></li>
+            {% endfor %}
+        </ul>
+        {% if not walkthrough and not scenario.ready %}<p>Fee shares illustrate the current weights. This group is below the collection minimum.</p>{% endif %}
+        {% if offer %}
+        <form id="pool-booking" class="snap-form" tabindex="-1" method="post" action="{{ url_for('snap.sample_collection') if independent else url_for('snap.pool', **selection) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="offer" value="{{ offer }}">
+            <label><input type="checkbox" name="confirm" value="yes" required> Confirm a simulated booking for these fictional outlets.</label>
+            {% if active_booking and active_booking.offer != offer %}
+            <p class="snap-help">This replaces the active simulated booking in this session.</p>
+            {% endif %}
+            <button class="button" type="submit">Book simulated collection</button>
+        </form>
+        {% elif not walkthrough %}
+        <a class="button button-secondary" href="{{ url_for('snap.sample_collection') }}">Try a qualifying collection sample</a>
+        {% endif %}
+        {% if not independent %}
+        <a class="button snap-result-action" href="{{ url_for('snap.analytics', **selection) }}">View analytics</a>
+        {% endif %}
+        {% if active_booking %}
+        <a class="button button-secondary" href="{{ url_for('snap.tracking') }}">View simulated tracking</a>
+        {% endif %}
+    </div>
+</section>
+{% else %}
+<section class="container snap-layout snap-subpage" aria-labelledby="pool-title">
+    <div class="snap-panel">
+        <h1 id="pool-title">Pool</h1>
+        {% if independent %}
+        <p>No qualifying collection sample is currently available.</p>
+        {% elif not draft %}
+        <p>There’s no waste result in this session. Analyse a photo in Snap to continue.</p>
+        <a class="button" href="{{ url_for('snap.index') }}">Go to Snap</a>
+        {% elif not effective_category %}
+        <p>Confirm a waste category to see whether a sample collection scenario is available.</p>
+        <a class="button" href="{{ url_for('snap.results') }}">Confirm waste category</a>
+        {% else %}
+        {% if data_error %}<p>The simulated collection data is unavailable.</p>
+        {% else %}<p>No sample collection scenario is available for {{ category_names[effective_category] | lower }}{% if period %} for {{ period }}{% endif %}.</p>{% endif %}
+        {% if associated and not data_error %}<p>{{ associated.name }} has no matching pool for this waste category.</p>{% endif %}
+        <a class="button button-secondary" href="{{ url_for('snap.match') }}">Back to Match</a>
+        {% endif %}
+    </div>
+</section>
+{% endif %}
+{% endblock %}

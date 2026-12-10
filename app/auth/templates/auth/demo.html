@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Demo session | WasteMatch{% endblock %}
+{% block extra_head %}
+    <link rel="stylesheet" href="{{ url_for('auth.static', filename='auth.css') }}">
+{% endblock %}
+{% block content %}
+<section class="container auth-layout auth-layout-single" aria-labelledby="demo-title">
+    <div class="auth-panel">
+        <h1 id="demo-title">Demo session</h1>
+        <p>You’re using WasteMatch as a guest. The bundled produce photo uses simulated recognition.</p>
+        <ol>
+            <li>Keep <strong>Teck Lim Juice Bar</strong> as your sample outlet. Open Snap, select the produce photo, and enter <strong>10 kg</strong>.</li>
+            <li>Analyse the photo, find matching recyclers, and explore collection pools. The sample group starts below its collection minimum.</li>
+            <li>Apply your simulated contribution, then book the shared pickup. Play the simulated tracking and open <strong>View booked impact</strong> to see how the fee is split by weight.</li>
+        </ol>
+        <p><strong>Weekly impact</strong> compares separate and shared collection across a fictional dataset. Your demo contribution stays in your personal simulation.</p>
+        <div class="page-actions">
+            <a class="button" href="{{ url_for('snap.index') }}">Open Snap</a>
+            <a class="button button-secondary" href="{{ url_for('snap.sample_collection') }}">Try a qualifying collection sample</a>
+            {% if active_booking %}
+            <a class="button button-secondary" href="{{ url_for('snap.tracking') }}">View simulated tracking</a>
+            {% endif %}
+        </div>
+    </div>
+</section>
+{% endblock %}

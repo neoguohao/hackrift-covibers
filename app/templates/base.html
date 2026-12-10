@@ -3,9 +3,10 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="PrepCast and WasteMatch bring food waste prevention, redistribution and recovery together for Singapore’s food and beverage businesses.">
-    <title>{% block title %}PrepCast &amp; WasteMatch{% endblock %}</title>
+    <meta name="description" content="WasteMatch is a proof of concept for identifying recyclable waste, finding recyclers and arranging shared collection for Singapore’s food and beverage businesses.">
+    <title>{% block title %}WasteMatch{% endblock %}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/site.css') }}">
+    {% block extra_head %}{% endblock %}
 </head>
 <body>
     <a class="skip-link" href="#main-content">Skip to content</a>
@@ -13,9 +14,29 @@
         <div class="container header-inner">
             <a class="brand" href="{{ url_for('pages.home') }}">
                 <span class="brand-mark" aria-hidden="true"></span>
-                <span>PrepCast <span class="brand-plus">+</span> WasteMatch</span>
+                <span>WasteMatch</span>
             </a>
-            {% block navigation %}{% endblock %}
+            <nav class="site-nav" aria-label="Main navigation">
+                {% if session_kind == "registered" %}
+                <a class="nav-link" href="{{ url_for('snap.index') }}">Snap</a>
+                <a class="nav-link" href="{{ url_for('snap.outlet') }}">Sample outlet</a>
+                <a class="nav-link" href="{{ url_for('snap.weekly_analytics') }}">Weekly impact</a>
+                <a class="nav-link" href="{{ url_for('auth.account') }}">My Account</a>
+                {% include "auth/_logout.html" %}
+                {% elif session_kind == "demo" %}
+                <a class="nav-link" href="{{ url_for('snap.index') }}">Snap</a>
+                <a class="nav-link" href="{{ url_for('snap.outlet') }}">Sample outlet</a>
+                <a class="nav-link" href="{{ url_for('snap.weekly_analytics') }}">Weekly impact</a>
+                <a class="nav-link" href="{{ url_for('auth.demo') }}">Demo session</a>
+                {% include "auth/_logout.html" %}
+                {% else %}
+                {% if request.endpoint == "pages.home" %}
+                <a class="nav-link" href="#how-it-works">How it works <span aria-hidden="true">↘</span></a>
+                {% endif %}
+                <a class="nav-link" href="{{ url_for('auth.login') }}">Log in</a>
+                <a class="nav-link nav-signup" href="{{ url_for('auth.register') }}">Sign up</a>
+                {% endif %}
+            </nav>
         </div>
     </header>
 
@@ -25,7 +46,7 @@
 
     <footer class="site-footer">
         <div class="container footer-inner">
-            <span class="brand">PrepCast <span class="brand-plus">+</span> WasteMatch</span>
+            <span class="brand">WasteMatch</span>
             <span>For Singapore’s food and beverage businesses</span>
         </div>
     </footer>

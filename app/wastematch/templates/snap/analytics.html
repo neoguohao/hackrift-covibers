@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% from "snap/_recognition.html" import category_provenance %}
+{% block title %}Analytics | WasteMatch{% endblock %}
+{% block extra_head %}
+    <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
+    {% if summary %}
+    {% include "snap/_analytics_assets.html" %}
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+<section class="container snap-layout snap-subpage" aria-labelledby="analytics-title">
+    <div class="snap-panel analytics-intro">
+        <h1 id="analytics-title">{{ "Booked simulated impact" if booked else "Personal simulated impact" if personal else "Analytics" }}</h1>
+        {% if period %}<p>Selected simulated collection group · {{ period }}</p>{% elif walkthrough %}<p>12 kg coffee-grounds walkthrough</p>{% endif %}
+        {% if personal %}
+        <p class="snap-notice">Simulated data. This {{ "booked" if booked else "personal" }} scenario uses fictional outlet logs and one confirmed contribution. No waste was collected, recycled or paid for.</p>
+        <h2>{{ personal.outlet.name }}</h2>
+        <p>Contribution category: {{ category_names[scenario.waste_type] }}{{ category_provenance(source, none) }}.</p>
+        <dl class="snap-result-details">
+            <dt>Existing sample contribution</dt><dd>{{ personal.existing_kg }} kg</dd>
+            <dt>Additional simulated contribution</dt><dd>{{ personal.extra_kg }} kg</dd>
+            <dt>Updated outlet contribution</dt><dd>{{ personal.outlet.kg }} kg</dd>
+            <dt>Proportional pooled fee</dt><dd>{{ "S$%.2f" | format(personal.outlet.cost_sgd) }}</dd>
+            <dt>Hypothetical standalone fee</dt><dd>{{ "S$%.2f" | format(scenario.pickup_fee_sgd) }}</dd>
+            {% if scenario.ready %}
+            <dt>Potential outlet savings</dt><dd>{{ "S$%.2f" | format(scenario.pickup_fee_sgd - personal.outlet.cost_sgd) }}</dd>
+            {% endif %}
+            <dt>Original pool quantity</dt><dd>{{ personal.before.total_kg }} kg</dd>
+            <dt>Updated pool quantity</dt><dd>{{ scenario.total_kg }} kg</dd>
+            <dt>Collection minimum</dt><dd>{{ scenario.min_load_kg }} kg</dd>
+        </dl>
+        <p class="snap-help">The standalone comparison assumes a full pickup fee even when the outlet falls below the minimum on its own.</p>
+        {% if not scenario.ready %}<p>This pool is below the collection minimum. Fee shares are illustrative.</p>{% endif %}
+        {% elif summary %}
+        <p class="snap-notice"><strong>Simulated data.</strong> These figures describe the {{ category_names[scenario.waste_type] | lower }} sample in Pool. No waste was collected or recycled in this scenario.</p>
+        <p>Your session’s waste weight is separate from these figures.</p>
+        {% if manual_category %}<p class="snap-help">The waste category is user-provided and unverified.</p>{% endif %}
+        <dl class="analytics-totals">
+            <div><dt>Potential waste diverted</dt><dd>{{ summary.kg_diverted }} kg</dd></div>
+            <div><dt>Participating outlets</dt><dd>{{ scenario.outlets | length }}</dd></div>
+            <div><dt>Combined waste</dt><dd>{{ scenario.total_kg }} kg</dd></div>
+        </dl>
+        {% elif not draft %}
+        <p>There’s no waste result in this session. Analyse a photo in Snap to continue.</p>
+        {% elif not effective_category %}
+        <p>Confirm a waste category on the results page to check for a sample.</p>
+        {% elif data_error %}
+        <p>The simulated collection data is unavailable.</p>
+        {% elif not scenario %}
+        <p>No sample analytics are available for {{ category_names[effective_category] | lower }}.</p>
+        {% elif not scenario.ready %}
+        <p>This simulated group is below its collection minimum. Its waste and fees are excluded from potential diversion and savings.</p>
+        <dl class="snap-result-details">
+            <dt>Combined sample quantity</dt><dd>{{ scenario.total_kg }} kg</dd>
+            <dt>Simulated collection minimum</dt><dd>{{ scenario.min_load_kg }} kg</dd>
+            <dt>Remaining to reach the minimum</dt><dd>{{ (scenario.min_load_kg - scenario.total_kg) | round(3) }} kg</dd>
+        </dl>
+        <p>Your session’s waste weight is separate from these figures.</p>
+        {% if manual_category %}<p class="snap-help">The waste category is user-provided and unverified.</p>{% endif %}
+        <p>Weekly impact shows the qualifying groups across the full sample dataset.</p>
+        <a class="button button-secondary" href="{{ url_for('snap.sample_collection') }}">Try a qualifying collection sample</a>
+        {% else %}
+        <p>Sample analytics are unavailable for this collection scenario.</p>
+        {% endif %}
+        {% if booked %}
+        <a class="button button-secondary" href="{{ url_for('snap.tracking') }}">Back to simulated tracking</a>
+        {% elif not draft %}
+        <a class="button" href="{{ url_for('snap.index') }}">Go to Snap</a>
+        {% elif not effective_category %}
+        <a class="button" href="{{ url_for('snap.results') }}">Confirm waste category</a>
+        {% else %}
+        <a class="button button-secondary" href="{{ url_for('snap.pool', **selection) }}">Back to Pool</a>
+        {% endif %}
+        <a class="button button-secondary" href="{{ url_for('snap.weekly_analytics') }}">View weekly impact</a>
+    </div>
+    {% if summary %}
+    <div class="snap-panel" aria-labelledby="cost-title">
+        <h2 id="cost-title">Collection costs</h2>
+        <div class="analytics-chart" hidden><canvas id="cost-chart" role="img" aria-label="Bar chart comparing simulated separate and pooled pickup costs. Values are listed below."></canvas></div>
+        <dl class="snap-result-details">
+            <dt>Separate pickups</dt><dd>{{ "S$%.2f" | format(summary.cost_alone) }}</dd>
+            <dt>One pooled pickup</dt><dd>{{ "S$%.2f" | format(summary.cost_pooled) }}</dd>
+            <dt>Potential savings in this scenario</dt><dd>{{ "S$%.2f" | format(summary.saving_sgd) }}</dd>
+        </dl>
+        <p class="snap-help">This comparison assumes an illustrative {{ "S$%.2f" | format(summary.cost_pooled) }} fee per pickup. The separate total assumes one hypothetical fee per participating outlet. The pooled total is one fee shared by weight. A hypothetical separate pickup may fall below the minimum.</p>
+    </div>
+    <div class="snap-panel" aria-labelledby="outlets-title">
+        <h2 id="outlets-title">Waste by outlet</h2>
+        <div class="analytics-chart" hidden><canvas id="outlets-chart" role="img" aria-label="Bar chart of simulated waste contributed by each outlet. Values are listed below."></canvas></div>
+        <dl class="snap-result-details">
+            {% for outlet in scenario.outlet_details %}
+            <dt>{{ outlet.name }}</dt><dd>{{ outlet.kg }} kg{% if personal %} · {{ "S$%.2f" | format(outlet.cost_sgd) }} pooled fee{% endif %}</dd>
+            {% endfor %}
+        </dl>
+    </div>
+    <p class="snap-help analytics-intro" id="chart-status" role="status">Charts are unavailable. The figures are listed above.</p>
+    <script type="application/json" id="analytics-data">{{ {
+        "costs": [summary.cost_alone, summary.cost_pooled],
+        "outlets": scenario.outlet_details | map(attribute="name") | list,
+        "quantities": scenario.outlet_details | map(attribute="kg") | list
+    } | tojson }}</script>
+    {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,15 @@
+{% extends "auth/layout.html" %}
+{% from "auth/_fields.html" import field, password_field %}
+
+{% block title %}Sign up | WasteMatch{% endblock %}
+{% block auth_title %}Sign up{% endblock %}
+
+{% block fields %}
+    {{ field("full-name", "Full name") }}
+    {{ field("email", "Email", "email") }}
+    <p>Use at least 8 characters for your password.</p>
+    {{ password_field("password", "Password") }}
+    {{ password_field("password-confirmation", "Confirm password", "password confirmation") }}
+{% endblock %}
+
+{% block alternate %}Already have an account? <a href="{{ url_for('auth.login') }}">Log in</a>{% endblock %}
