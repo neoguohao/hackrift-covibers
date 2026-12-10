@@ -44,7 +44,7 @@ After analysis, Snap opens the **Recognition results** page. Check the source, r
 
 Choose **Find matching recyclers** to explore recyclers for the selected category. The bundled produce photo normally returns fruit and vegetables. Use **Confirm category** to correct a recognised food category while keeping the original result and contamination assessment on record. Changing the category does not establish collection eligibility. Pool uses fictional outlet data and excludes your submitted waste.
 
-Snap processes uploaded photo bytes during the request and does not save photos in the session database or keep a permanent application copy. The private server-side SQLite store holds only the latest draft per session, including the weight, recognition result and any personal simulation state. Refreshing the results page uses that draft without submitting another analysis. See [session expiry and cleanup](#session-expiry-and-cleanup).
+Snap processes uploaded photo bytes during the request and does not save photos in the session database or keep a permanent application copy. The private server-side SQLite store holds only the latest draft per session, including the weight, recognition result and any personal simulation state. Refreshing the results page uses that draft without submitting another analysis. If submissions overlap from the same draft and outlet state, the first result saved wins. If the stored draft, personal collection state or outlet no longer matches when analysis finishes, Snap discards the outdated result and offers a link to review the current result. To analyse again, submit a new request. See [session expiry and cleanup](#session-expiry-and-cleanup).
 
 ## Configure photo recognition
 

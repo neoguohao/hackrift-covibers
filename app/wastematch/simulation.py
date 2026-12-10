@@ -4,6 +4,7 @@ import csv
 import math
 from collections import defaultdict
 from datetime import date, timedelta
+from decimal import Decimal
 
 from .collection import build_pools, dated_contributions
 from .contracts import WASTE_TYPES
@@ -51,18 +52,18 @@ def group_weeks(outlets, logs):
 def summarise_week(year, week, outlets, week_logs, recyclers):
     """Calculate qualifying loads and hypothetical costs for one ISO week."""
     # Separate and pooled opportunities use the same lowest-minimum recycler.
-    own = defaultdict(float)
+    own = defaultdict(Decimal)
     eligible_logs = [log for log in week_logs if log["clean"] and log["waste_type"] != "not_food"]
     for log in eligible_logs:
-        own[(log["outlet_id"], log["waste_type"])] += log["kg"]
-    kg_alone = 0.0
+        own[(log["outlet_id"], log["waste_type"])] += Decimal(str(log["kg"]))
+    kg_alone = Decimal(0)
     eligible_outlets = set()
     standalone_loads = 0
     for (outlet, waste_type), kg in own.items():
         options = recycler_options(recyclers, waste_type)
         if not options:
             raise ValueError(f"Missing recycler terms for {waste_type}")
-        if kg >= options[0]["min_load_kg"]:          # recycler only comes for a full load
+        if kg >= Decimal(str(options[0]["min_load_kg"])):
             kg_alone += kg
             eligible_outlets.add(outlet)
             standalone_loads += 1
@@ -78,16 +79,17 @@ def summarise_week(year, week, outlets, week_logs, recyclers):
             if key in assigned or key not in own or not math.isclose(weight, own[key], rel_tol=0, abs_tol=1e-8):
                 raise ValueError("Pool contributions overlap or disagree with clean weekly logs")
             assigned.add(key)
-    summary = impact_summary(pools, recyclers)
+    # Use the readiness established before pool totals were converted to floats.
+    qualifying_pools = [pool for pool in pools if pool["ready"]]
+    summary = impact_summary(qualifying_pools, recyclers)
     if summary["unpriced_pools"]:
         raise ValueError("Weekly pools require unambiguous category-specific recycler terms")
-    qualifying_pools = [pool for pool in pools if impact_summary([pool], recyclers)["pickups_pooled"]]
     clean_kg = sum(own.values())
     metrics = {
         "year": year,
         "week": week,
-        "clean_kg_logged": round(clean_kg, 1),
-        "potential_kg_alone": round(kg_alone, 1),
+        "clean_kg_logged": float(round(clean_kg, 1)),
+        "potential_kg_alone": float(round(kg_alone, 1)),
         "potential_kg_pooled": summary["kg_diverted"],
         "standalone_qualifying_loads": standalone_loads,
         "comparison_participants": summary["outlets_served"],

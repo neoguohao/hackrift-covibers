@@ -54,6 +54,26 @@ def test_duplicate_daily_log_is_rejected(monkeypatch):
         simulate.simulate()
 
 
+@pytest.mark.parametrize("last_weight, eligible", [
+    (25.7999, 0), (25.799999999999997, 0), (25.8, 1), (25.8001, 1),
+])
+def test_weekly_standalone_and_pooled_use_the_same_strict_minimum(last_weight, eligible):
+    outlets = [{"outlet_id": "O01", "lat": 1.28, "lon": 103.84}]
+    weights = [0.1, 64.1, last_weight]
+    logs = [
+        {"date": f"2026-12-0{day}", "outlet_id": "O01", "waste_type": "coffee_grounds",
+         "kg": weight, "clean": True}
+        for day, weight in enumerate(weights, start=1)
+    ]
+    terms = [{"company": "A1 Environment", "waste_type": "coffee_grounds",
+              "min_load_kg": 90, "pickup_fee_sgd": 85}]
+
+    metrics, pools, eligible_outlets = simulation.summarise_week(2026, 49, outlets, logs, terms)
+
+    assert (metrics["standalone_qualifying_loads"], metrics["pickups_pooled"]) == (eligible, eligible)
+    assert len(pools) == eligible_outlets == eligible
+
+
 def test_weekly_weights_must_agree_with_clean_logs(monkeypatch):
     def inflated(outlets, logs, recyclers):
         assert all(log["clean"] and log["waste_type"] != "not_food" for log in logs)

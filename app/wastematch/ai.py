@@ -15,8 +15,9 @@ from google.genai import errors, types
 import httpx
 from PIL import Image, ImageOps
 
-from .collection import build_pools
+from .collection import build_pools as build_pools
 from .contracts import WASTE_TYPES as AGREED_WASTE_TYPES, RecognitionResult
+from .matching import sample_matches
 
 logger = logging.getLogger(__name__)
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -293,13 +294,6 @@ def analyse_photo(image_bytes, mime_type="image/jpeg"):
     return _unavailable("Recognition could not produce a usable result.")
 
 
-# ---------------- still stubs (next steps) ----------------
-
 def match_recyclers(waste_type):
-    """Which real recyclers (from NEA's list) accept this waste type, and why."""
-    return [
-        {
-            "company": "A1 Environment",
-            "reason": "Accepts used coffee grounds and turns them into new products.",
-        }
-    ]
+    """Keep the historical fixed walkthrough response for callers of this module."""
+    return sample_matches("coffee_grounds")

@@ -400,7 +400,9 @@ def test_concurrent_session_cleanup_preserves_other_active_sessions(client):
     with app.test_request_context():
         session_store.start_session("offline-only", int(time.time()) + 60)
         registered = session["sid"]
-        assert session_store.save_snap_draft(session_store.SnapDraft(4.0, {}))
+        expected = session_store.get_snap_write_state()
+        assert expected is not None
+        assert session_store.save_snap_draft(session_store.SnapDraft(4.0, {}), expected) == "saved"
         with session_store._database() as db:
             db.execute("INSERT INTO sessions (id, token, expires) VALUES (?, ?, ?)", ("stale", b"", 1))
 

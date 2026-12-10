@@ -1,10 +1,12 @@
-from contextlib import ExitStack, closing
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, closing, contextmanager
 from importlib import import_module
 from io import BytesIO
 import json
 from pathlib import Path
 import re
 import sqlite3
+from threading import Event
 import time
 from types import SimpleNamespace
 
@@ -14,7 +16,7 @@ from flask import g, session
 from PIL import Image
 
 from app import supabase_client
-from app.auth.session_store import SnapDraft, get_snap_draft, save_snap_draft, start_session
+from app.auth.session_store import SnapDraft, get_snap_draft, get_snap_write_state, save_snap_draft, start_session
 from app.wastematch import ai
 from app.wastematch.pooling import sample_pool
 
@@ -249,7 +251,9 @@ def test_manual_category_keeps_original_assessment(client, source, contaminants)
                    "clean_enough": True, "contaminants": contaminants, "tip": "Inspect the sample."}
     with client:
         client.get("/snap")
-        assert save_snap_draft(SnapDraft(1.5, recognition))
+        expected = get_snap_write_state()
+        assert expected is not None
+        assert save_snap_draft(SnapDraft(1.5, recognition), expected) == "saved"
     token = csrf(client, "/snap/results")
     for invalid in ("unknown", "invented", ""):
         assert client.post("/snap/results", data={"category": invalid, "csrf_token": token}).status_code == 400
@@ -288,7 +292,9 @@ def seed_recognition(client, category, *, source="gemini", contaminants=(), weig
     }
     with client:
         client.get("/snap")
-        assert save_snap_draft(SnapDraft(weight, recognition))
+        expected = get_snap_write_state()
+        assert expected is not None
+        assert save_snap_draft(SnapDraft(weight, recognition), expected) == "saved"
 
 
 def confirm_category(client, category, *, food_confirmed=True):
@@ -417,7 +423,7 @@ def test_registered_pool_scenario_totals_and_navigation(client):
     assert client.post("/pool").status_code == 400
     data = map_data(page)
     assert data["waste_type"] == "coffee_grounds"
-    assert data["recycler"] == ai.match_recyclers("coffee_grounds")[0]["company"]
+    assert data["recycler"] == "A1 Environment"
     assert data["outlets"] == [row["name"] for row in data["outlet_details"]]
     assert data["total_kg"] == sum(row["kg"] for row in data["outlet_details"]) == 12
     assert data["min_load_kg"] == 10 and data["ready"]
@@ -931,6 +937,164 @@ def tracking_data(page):
     return json.loads(re.search(rb'id="tracking-data">(.*?)</script>', page.data, re.DOTALL)[1])
 
 
+@contextmanager
+def delayed_snap(client, monkeypatch, *, weight="1"):
+    token = csrf(client, "/snap")
+    cookie_name = client.application.config["SESSION_COOKIE_NAME"]
+    concurrent = client.application.test_client()
+    concurrent.set_cookie(cookie_name, client.get_cookie(cookie_name).value)
+    started = Event()
+    release = Event()
+    recognise = ai.analyse_mock_photo
+
+    def delayed_recognition(image):
+        if not started.is_set():
+            started.set()
+            assert release.wait(10), "Timed out waiting to finish the delayed recognition"
+        return recognise(image)
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor(max_workers=1) as executor:
+        patch.setattr(ai, "analyse_mock_photo", delayed_recognition)
+        pending = executor.submit(post_snap, concurrent, weight=weight, token=token)
+        try:
+            assert started.wait(10), "The delayed submission never entered recognition"
+            yield pending
+        finally:
+            release.set()
+
+
+@pytest.mark.parametrize("guest,existing_draft", [(True, False), (False, True)])
+def test_delayed_snap_cannot_replace_a_newer_booked_draft(client, monkeypatch, guest, existing_draft):
+    if guest:
+        enter_demo(client)
+    else:
+        register_session(client)
+        assert select_outlet(client, "O20").status_code == 303
+    if existing_draft:
+        assert post_snap(client, weight="2").status_code == 303
+
+    with delayed_snap(client, monkeypatch) as older:
+        assert post_snap(client, weight="10").status_code == 303
+        assert client.post("/pool/contribution", data=contribution_form(client)).status_code == 303
+        assert client.post("/pool", data=booking_form(client.get("/pool"))).status_code == 303
+        booked = tracking_data(client.get("/collection/tracking"))
+
+    response = older.result()
+    tracking = client.get("/collection/tracking")
+    assert tracking.status_code == 200
+    assert tracking_data(tracking) == booked
+    assert response.status_code == 409
+    assert b'href="/snap/results">Review current result</a>' in response.data
+    assert b"10.0 kg" in client.get("/snap/results").data
+
+
+def test_delayed_snap_cannot_erase_a_booking_added_to_the_same_draft(client, monkeypatch):
+    enter_demo(client)
+    assert post_snap(client, weight="10").status_code == 303
+    assert client.post("/pool/contribution", data=contribution_form(client)).status_code == 303
+
+    with delayed_snap(client, monkeypatch) as older:
+        assert client.post("/pool", data=booking_form(client.get("/pool"))).status_code == 303
+        booked = tracking_data(client.get("/collection/tracking"))
+
+    assert older.result().status_code == 409
+    assert tracking_data(client.get("/collection/tracking")) == booked
+
+
+@pytest.mark.parametrize("existing_draft", [False, True])
+def test_delayed_snap_cannot_restore_state_after_outlet_change(client, monkeypatch, existing_draft):
+    enter_demo(client)
+    if existing_draft:
+        assert post_snap(client, weight="10").status_code == 303
+
+    with delayed_snap(client, monkeypatch) as older:
+        assert select_outlet(client, "O21").status_code == 303
+
+    assert older.result().status_code == 409
+    result = client.get("/snap/results")
+    if existing_draft:
+        assert b"10.0 kg" in result.data
+    else:
+        assert b"no result in this session" in result.data
+
+
+def test_delayed_first_snap_rejects_round_trip_outlet_change_on_existing_store(client, monkeypatch):
+    enter_demo(client)
+    assert select_outlet(client, "O20").status_code == 303
+    database = Path(client.application.instance_path) / "auth-sessions.sqlite3"
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("ALTER TABLE sessions DROP COLUMN outlet_revision")
+
+    with delayed_snap(client, monkeypatch) as older:
+        assert select_outlet(client, "O21").status_code == 303
+        assert select_outlet(client, "O20").status_code == 303
+
+    assert older.result().status_code == 409
+    assert b"no result in this session" in client.get("/snap/results").data
+
+
+def test_delayed_snap_preserves_draft_when_sqlite_is_busy(client, monkeypatch):
+    enter_demo(client)
+    assert post_snap(client, weight="10").status_code == 303
+    database = Path(client.application.instance_path) / "auth-sessions.sqlite3"
+    connect = sqlite3.connect
+
+    with closing(connect(database)) as other, delayed_snap(client, monkeypatch) as older:
+        other.execute("BEGIN IMMEDIATE")
+        monkeypatch.setattr(sqlite3, "connect", lambda path: connect(path, timeout=0))
+
+    response = older.result()
+    assert response.status_code == 503
+    assert b"Review your current result" in response.data
+    assert b"10.0 kg" in client.get("/snap/results").data
+    assert post_snap(client, weight="2").status_code == 303
+    assert b"2.0 kg" in client.get("/snap/results").data
+
+
+@pytest.mark.parametrize("recreate_draft", [False, True])
+def test_snap_rejects_delayed_duplicate_even_with_identical_replacement(client, monkeypatch, recreate_draft):
+    enter_demo(client)
+    assert post_snap(client, weight="10").status_code == 303
+
+    def revision():
+        return re.search(rb'name="revision" value="([^"]+)"', client.get("/snap/results").data)[1]
+
+    original_revision = revision()
+    with delayed_snap(client, monkeypatch, weight="10") as older:
+        if recreate_draft:
+            database = Path(client.application.instance_path) / "auth-sessions.sqlite3"
+            with closing(sqlite3.connect(database)) as db, db:
+                db.execute("DELETE FROM snap_drafts")
+        assert post_snap(client, weight="10").status_code == 303
+        replacement_revision = revision()
+
+    assert older.result().status_code == 409
+    assert revision() == replacement_revision != original_revision
+    assert post_snap(client, weight="2").status_code == 303
+    assert b"2.0 kg" in client.get("/snap/results").data
+
+
+@pytest.mark.parametrize("end_session", ["expire", "logout"])
+def test_delayed_snap_cannot_write_after_session_ends(client, monkeypatch, end_session):
+    enter_demo(client)
+    with delayed_snap(client, monkeypatch) as older:
+        database = Path(client.application.instance_path) / "auth-sessions.sqlite3"
+        if end_session == "expire":
+            with closing(sqlite3.connect(database)) as db, db:
+                db.execute("UPDATE sessions SET expires = 0")
+        else:
+            assert client.post("/logout", data={"csrf_token": csrf(client, "/snap")}).status_code == 303
+
+        # A replacement session can save without waiting for the inactive request.
+        enter_demo(client)
+        assert post_snap(client, weight="10").status_code == 303
+
+    assert older.result().location == "/login"
+    assert b"10.0 kg" in client.get("/snap/results").data
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute("SELECT weight_kg FROM snap_drafts").fetchall() == [(10.0,)]
+
+
 def test_tracking_progress_key_changes_only_when_booking_or_session_changes(client, monkeypatch):
     register_session(client)
     seed_recognition(client, "coffee_grounds")
@@ -995,10 +1159,15 @@ def test_personal_collection_books_one_validated_snapshot(client, monkeypatch, o
     assert [(o["id"], o["kg"], o["cost_sgd"]) for o in pool["outlet_details"]] == [
         ("O20", 52.8, 50.95), ("O21", 30.1, 29.05),
     ]
-    preview = client.get("/analytics").data
+    def unavailable_terms():
+        raise OSError("Recycler CSV unavailable after Pool warmed the cache")
+
+    monkeypatch.setattr("app.wastematch.impact.load_recyclers", unavailable_terms)
+    preview = client.get("/analytics")
+    assert preview.status_code == 200
     for figure in (b"Personal simulated impact", b"42.8 kg", b"10.0 kg", b"52.8 kg",
                    b"S$50.95", b"S$80.00", b"S$29.05", b"82.9 kg", b"S$160.00"):
-        assert figure in preview
+        assert figure in preview.data
     assert map_data(client.get("/pool?view=dataset"))["total_kg"] == 72.9
     booking = booking_form(pool_page)
     rejected = client.post("/pool", data={**booking, "offer": "invalid"})
@@ -1026,6 +1195,30 @@ def test_personal_collection_books_one_validated_snapshot(client, monkeypatch, o
     assert latest_complete_week() == week
     if guest:
         assert not offline_provider
+
+
+@pytest.mark.parametrize(
+    "weight, total, displayed, shortfall, ready",
+    [
+        ("7.0999", 79.9999, "Less than 80.0 kg", "Less than 0.001 kg", False),
+        ("7.1", 80, "80.0 kg", "0.0 kg", True),
+        ("7.1001", 80.0001, "80.0 kg", "0.0 kg", True),
+    ],
+)
+def test_pool_displays_positive_shortfall_below_minimum(client, weight, total, displayed, shortfall, ready):
+    enter_demo(client)
+    assert post_snap(client, weight=weight).status_code == 303
+    assert client.post("/pool/contribution", data=contribution_form(client)).status_code == 303
+
+    page = client.get("/pool")
+    scenario = map_data(page)
+    assert (scenario["total_kg"], scenario["ready"]) == (total, ready)
+    assert f"<dd>{displayed}</dd>".encode() in page.data
+    assert re.search(
+        rb"Remaining to reach the minimum</dt>\s*<dd>" + re.escape(shortfall.encode()) + rb"</dd>",
+        page.data,
+    )
+    assert (b"Book simulated collection" in page.data) == ready
 
 
 @pytest.mark.parametrize("change", ["photo", "quantity", "category", "outlet"])

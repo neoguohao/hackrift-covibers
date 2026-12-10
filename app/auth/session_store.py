@@ -10,6 +10,7 @@ from pathlib import Path
 import secrets
 import sqlite3
 import time
+from typing import Literal
 
 from cryptography.fernet import Fernet, InvalidToken
 from flask import current_app, session
@@ -35,6 +36,15 @@ class SnapDraft:
     category_confirmed: bool = False
 
 
+@dataclass(frozen=True)
+class SnapWriteState:
+    session_id: str
+    outlet_id: str | None
+    outlet_revision: int
+    weight_kg: float | None
+    recognition_json: str | None
+
+
 def _cipher() -> Fernet:
     key = current_app.secret_key.encode()
     derived = hmac.digest(key, b"stage-auth/access-token/v1", "sha256")
@@ -49,7 +59,8 @@ def _database():
         db.execute("PRAGMA foreign_keys = ON")
         db.execute(
             "CREATE TABLE IF NOT EXISTS sessions "
-            "(id TEXT PRIMARY KEY, token BLOB NOT NULL, expires INTEGER NOT NULL, sample_outlet_id TEXT)"
+            "(id TEXT PRIMARY KEY, token BLOB NOT NULL, expires INTEGER NOT NULL, "
+            "sample_outlet_id TEXT, outlet_revision INTEGER NOT NULL DEFAULT 0)"
         )
         yield db
 
@@ -65,11 +76,40 @@ def _snap_database():
         yield db
 
 
-def save_snap_draft(draft: SnapDraft) -> bool:
-    """Replace the current session's draft only while the session is active."""
+def _snap_write_state(db: sqlite3.Connection, session_id: str) -> SnapWriteState | None:
+    columns = _session_columns(db)
+    outlet_column = "sessions.sample_outlet_id" if "sample_outlet_id" in columns else "NULL"
+    revision_column = "sessions.outlet_revision" if "outlet_revision" in columns else "0"
+    row = db.execute(
+        f"SELECT {outlet_column}, {revision_column}, snap_drafts.weight_kg, snap_drafts.recognition "
+        "FROM sessions LEFT JOIN snap_drafts ON snap_drafts.session_id = sessions.id "
+        "WHERE sessions.id = ? AND sessions.expires > ?",
+        (session_id, int(time.time())),
+    ).fetchone()
+    return None if row is None else SnapWriteState(session_id, *row)
+
+
+def get_snap_write_state() -> SnapWriteState | None:
+    """Capture the active session's outlet and draft before recognition starts."""
     if "sid" not in session:
-        return False
+        return None
     with _snap_database() as db:
+        db.execute("BEGIN")
+        return _snap_write_state(db, _digest(session["sid"]))
+
+
+def save_snap_draft(draft: SnapDraft, expected: SnapWriteState) -> Literal["saved", "stale", "inactive"]:
+    """Replace a draft only if the active session and its stored state still match."""
+    if "sid" not in session or _digest(session["sid"]) != expected.session_id:
+        return "inactive"
+    with _snap_database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        current = _snap_write_state(db, expected.session_id)
+        if current is None:
+            return "inactive"
+        # Booking and contribution can change the stored draft without changing its revision.
+        if current != expected:
+            return "stale"
         cursor = db.execute(
             "INSERT INTO snap_drafts (session_id, weight_kg, recognition) "
             "SELECT id, ?, ? FROM sessions WHERE id = ? AND expires > ? "
@@ -77,9 +117,9 @@ def save_snap_draft(draft: SnapDraft) -> bool:
             "recognition = excluded.recognition",
             (draft.weight_kg, json.dumps({**draft.recognition, "revision": secrets.token_urlsafe(16),
                                           "approved_sample": draft.approved_sample}),
-             _digest(session["sid"]), int(time.time())),
+             expected.session_id, int(time.time())),
         )
-        return cursor.rowcount == 1
+        return "saved" if cursor.rowcount == 1 else "inactive"
 
 
 def get_snap_draft() -> SnapDraft | None:
@@ -213,13 +253,13 @@ def session_kind() -> str:
     return "registered" if _registered_token(token) else "anonymous"
 
 
-def _has_outlet_column(db) -> bool:
-    return any(row[1] == "sample_outlet_id" for row in db.execute("PRAGMA table_info(sessions)"))
+def _session_columns(db: sqlite3.Connection) -> set[str]:
+    return {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
 
 
 def get_sample_outlet() -> str | None:
     with _database() as db:
-        if not _has_outlet_column(db):
+        if "sample_outlet_id" not in _session_columns(db):
             return None
         row = db.execute("SELECT sample_outlet_id FROM sessions WHERE id = ? AND expires > ?",
                          (_digest(session.get("sid", "")), int(time.time()))).fetchone()
@@ -229,16 +269,23 @@ def get_sample_outlet() -> str | None:
 def set_sample_outlet(outlet_id: str) -> bool:
     with _snap_database() as db:
         db.execute("BEGIN IMMEDIATE")
-        if not _has_outlet_column(db):
-            # Upgrade existing temporary session stores only when an association is saved.
+        # Upgrade existing temporary session stores only when an association is saved.
+        columns = _session_columns(db)
+        if "sample_outlet_id" not in columns:
             db.execute("ALTER TABLE sessions ADD COLUMN sample_outlet_id TEXT")
+        if "outlet_revision" not in columns:
+            db.execute("ALTER TABLE sessions ADD COLUMN outlet_revision INTEGER NOT NULL DEFAULT 0")
         session_id = _digest(session.get("sid", ""))
         row = db.execute("SELECT sample_outlet_id FROM sessions WHERE id = ? AND expires > ?",
                          (session_id, int(time.time()))).fetchone()
         if not row:
             return False
         if row[0] != outlet_id:
-            db.execute("UPDATE sessions SET sample_outlet_id = ? WHERE id = ?", (outlet_id, session_id))
+            # Record changes even when there is no draft whose revision can be replaced.
+            db.execute(
+                "UPDATE sessions SET sample_outlet_id = ?, outlet_revision = outlet_revision + 1 WHERE id = ?",
+                (outlet_id, session_id),
+            )
             db.execute(
                 "UPDATE snap_drafts SET recognition = "
                 "json_set(json_remove(recognition, '$.contribution', '$.personal_booking'), '$.revision', ?) "

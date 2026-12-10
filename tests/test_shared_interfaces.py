@@ -5,6 +5,8 @@ from typing import get_args
 from PIL import Image
 
 from app.wastematch import ai, contracts
+from app.wastematch.collection import build_pools
+from app.wastematch.matching import match_recyclers
 
 
 def test_recognition_uses_agreed_categories_and_keeps_unknown_separate():
@@ -32,8 +34,8 @@ def test_mock_and_unavailable_results_share_the_output_contract(client):
 
 
 def test_match_and_pool_supply_the_required_output_fields():
-    matches = ai.match_recyclers("coffee_grounds")
-    pools = ai.build_pools(
+    matches = match_recyclers("coffee_grounds")
+    pools = build_pools(
         [{"outlet_id": "A", "lat": 1.28, "lon": 103.84}],
         [{"outlet_id": "A", "date": "2026-12-06", "clean": True,
           "waste_type": "coffee_grounds", "kg": 12}],

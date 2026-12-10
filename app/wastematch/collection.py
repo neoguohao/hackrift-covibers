@@ -180,6 +180,12 @@ def _read_data():
     return read("outlets.csv"), read("logs.csv"), tuple(load_recyclers())
 
 
+def pool_recycler_terms():
+    """Return the bundled recycler terms used to build dataset pools."""
+    _, _, recyclers = _read_data()
+    return recyclers
+
+
 def pool_period():
     _, logs, _ = _read_data()
     if not logs:

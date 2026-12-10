@@ -78,5 +78,7 @@ def sample_matches(waste_type: str) -> list[RecyclerMatch]:
     """Expose the current fixed fixture only for its intended category."""
     if waste_type != "coffee_grounds":
         return []
-    from .ai import match_recyclers as walkthrough_match
-    return walkthrough_match(waste_type)
+    return [{
+        "company": "A1 Environment",
+        "reason": "Accepts used coffee grounds and turns them into new products.",
+    }]

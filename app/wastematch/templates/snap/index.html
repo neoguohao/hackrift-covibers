@@ -15,6 +15,9 @@
         {% if error %}
         <p class="snap-notice snap-error" role="alert">{{ error }}</p>
         {% endif %}
+        {% if show_current_result %}
+        <p><a href="{{ url_for('snap.results') }}">Review current result</a> or submit a photo again below.</p>
+        {% endif %}
         <form class="snap-form" method="post" action="{{ url_for('snap.index') }}" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             {% if demo %}

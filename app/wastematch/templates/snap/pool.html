@@ -1,5 +1,9 @@
 {% extends "base.html" %}
 {% from "snap/_recognition.html" import category_provenance, assessment %}
+{% macro remaining_weight(total, minimum, ready) -%}
+    {% set shortfall = ([0.0, minimum - total] | max) | round(3) %}
+    {{- "Less than 0.001" if not ready and shortfall == 0 else shortfall }} kg
+{%- endmacro %}
 {% block title %}Pool | WasteMatch{% endblock %}
 {% block extra_head %}
     <link rel="stylesheet" href="{{ url_for('snap.static', filename='snap.css') }}">
@@ -85,19 +89,21 @@
             <dd>{{ category_names[scenario.waste_type] }}</dd>
             {% if personal %}
             <dt>Original pool quantity</dt><dd>{{ personal.before.total_kg }} kg</dd>
-            <dt>Original shortfall</dt><dd>{{ ([0, scenario.min_load_kg - personal.before.total_kg] | max) | round(3) }} kg</dd>
+            <dt>Original shortfall</dt><dd>{{ remaining_weight(personal.before.total_kg, scenario.min_load_kg, personal.before.ready) }}</dd>
             <dt>Updated simulated pool quantity</dt>
             {% else %}
             <dt>Combined sample quantity</dt>
             {% endif %}
-            <dd>{{ scenario.total_kg | round(2) }} kg</dd>
+            {% set display_total = scenario.total_kg | round(2) %}
+            {% set display_minimum = scenario.min_load_kg | round(2) %}
+            <dd>{{ "Less than " ~ display_minimum if not scenario.ready and display_total >= display_minimum else display_total }} kg</dd>
             <dt>Illustrative collection minimum</dt>
-            <dd>{{ scenario.min_load_kg | round(2) }} kg</dd>
+            <dd>{{ display_minimum }} kg</dd>
             <dt>Sample readiness</dt>
             <dd>{{ "Sample minimum met" if scenario.ready else "Sample below minimum" }}</dd>
             {% if not walkthrough %}
             <dt>Remaining to reach the minimum</dt>
-            <dd>{{ ([0, scenario.min_load_kg - scenario.total_kg] | max) | round(3) }} kg</dd>
+            <dd>{{ remaining_weight(scenario.total_kg, scenario.min_load_kg, scenario.ready) }}</dd>
             {% if personal and scenario.ready %}
             <dt>Above the minimum</dt><dd>{{ (scenario.total_kg - scenario.min_load_kg) | round(3) }} kg</dd>
             {% endif %}

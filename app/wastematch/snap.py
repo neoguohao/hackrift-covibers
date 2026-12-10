@@ -15,15 +15,15 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from ..auth import login_required, protect_auth_response, protect_forms
 from ..auth.session_store import (
-    SnapDraft, get_sample_outlet, get_snap_draft, is_demo_session, save_snap_draft,
-    save_collection_state, select_snap_category, set_sample_outlet,
+    SnapDraft, get_sample_outlet, get_snap_draft, get_snap_write_state, is_demo_session,
+    save_collection_state, save_snap_draft, select_snap_category, set_sample_outlet,
 )
 from . import ai
 from .analytics import sample_summary
 from .contracts import WASTE_TYPES
 from .impact import impact_summary
 from .matching import match_recyclers
-from .collection import DEMO_OUTLET_ID, outlet_options
+from .collection import DEMO_OUTLET_ID, outlet_options, pool_recycler_terms
 from .pooling import dataset_pool_view, dataset_pools, sample_pool
 from .simulation import latest_complete_week
 from .upload_limits import upload_slot
@@ -74,6 +74,9 @@ def index(demo: bool):
 
     request.max_content_length = MAX_REQUEST_BYTES
     protect_forms()
+    expected = get_snap_write_state()
+    if expected is None:
+        return redirect(url_for("auth.login"), 303)
     weight_text = request.form.get("weight_kg", "")
     source = request.form.get("photo_source", "")
     try:
@@ -98,8 +101,19 @@ def index(demo: bool):
         return _render(demo, error=str(error), weight_text=weight_text, source=source), 400
 
     approved_sample = source == "sample" and hashlib.sha256(image).hexdigest() == ai.DEMO_SHA256
-    if not save_snap_draft(SnapDraft(weight, result, approved_sample=approved_sample)):
+    try:
+        saved = save_snap_draft(SnapDraft(weight, result, approved_sample=approved_sample), expected)
+    except sqlite3.OperationalError as error:
+        if (getattr(error, "sqlite_errorcode", 0) & 0xFF) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            raise
+        abort(503, description="Snap could not save this result. Review your current result before analysing again.")
+    if saved == "inactive":
         return redirect(url_for("auth.login"), 303)
+    if saved == "stale":
+        return _render(
+            demo, error="Your Snap or collection details changed during analysis. This result was discarded.",
+            weight_text=weight_text, source=source, show_current_result=True,
+        ), 409
     return redirect(url_for("snap.results"), 303)
 
 
@@ -272,7 +286,7 @@ def _confirm_booking(view, offer, draft=None):
     if view.get("personal"):
         snapshot = {
             "offer": offer, "scenario": scenario, "period": view["period"],
-            "personal": view["personal"], "summary": impact_summary([scenario]),
+            "personal": view["personal"], "summary": impact_summary([scenario], pool_recycler_terms()),
         }
         if not save_collection_state(draft.revision, draft.contribution, booking=snapshot):
             return render_template("snap/collection_changed.html", retry_url=url_for("snap.pool")), 409
@@ -351,7 +365,10 @@ def analytics(demo: bool):
     scenario = view["scenario"]
     summary = None
     if scenario and scenario["ready"]:
-        summary = sample_summary(scenario) if view["walkthrough"] else impact_summary([scenario])
+        summary = (
+            sample_summary(scenario) if view["walkthrough"]
+            else impact_summary([scenario], pool_recycler_terms())
+        )
     return render_template(
         "snap/analytics.html", draft=draft, summary=summary, **view, **context,
     )
@@ -519,9 +536,10 @@ def _upload_too_large(_error):
     return _render(is_demo_session(), error="Upload a photo no larger than 5 MiB."), 413
 
 
-def _render(demo: bool, *, error=None, weight_text="", source="upload"):
+def _render(demo: bool, *, error=None, weight_text="", source="upload", show_current_result=False):
     return render_template(
         "snap/index.html", demo=demo, error=error, weight_text=weight_text,
         source=source, max_weight=MAX_WEIGHT_KG, sample_image=SAMPLE_IMAGE,
+        show_current_result=show_current_result,
         allow_uploads=not demo and current_app.config["ALLOW_PHOTO_UPLOADS"],
     )

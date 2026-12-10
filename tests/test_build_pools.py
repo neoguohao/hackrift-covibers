@@ -2,7 +2,8 @@
 
 import pytest
 
-from app.wastematch import ai, contracts
+from app.wastematch import contracts
+from app.wastematch.collection import build_pools
 from app.wastematch.matching import match_recyclers
 from app.wastematch.impact import cost_split, impact_summary
 
@@ -24,7 +25,7 @@ def log(outlet, kg, day="2026-12-06", waste="coffee_grounds", clean=True):
 
 
 def test_three_nearby_outlets_reach_minimum_only_together():
-    pools = ai.build_pools(OUTLETS, [log("A", 40), log("B", 30), log("C", 25)], RECYCLERS)
+    pools = build_pools(OUTLETS, [log("A", 40), log("B", 30), log("C", 25)], RECYCLERS)
     assert pools == [{
         "recycler": "Bean Co", "waste_type": "coffee_grounds",
         "outlets": ["A", "B", "C"], "outlet_names": ["Cafe A", "Cafe B", "Cafe C"],
@@ -36,18 +37,18 @@ def test_three_nearby_outlets_reach_minimum_only_together():
 
 
 def test_far_outlet_forms_its_own_pool_that_is_not_ready():
-    pools = ai.build_pools(OUTLETS, [log("A", 40), log("B", 30), log("C", 25), log("FAR", 20)], RECYCLERS)
+    pools = build_pools(OUTLETS, [log("A", 40), log("B", 30), log("C", 25), log("FAR", 20)], RECYCLERS)
     assert [(p["outlets"], p["ready"]) for p in pools] == [(["A", "B", "C"], True), (["FAR"], False)]
 
 
 def test_pool_stops_adding_once_minimum_is_reached_nearest_first():
-    pools = ai.build_pools(OUTLETS, [log("C", 95), log("A", 60), log("B", 35)], RECYCLERS)
+    pools = build_pools(OUTLETS, [log("C", 95), log("A", 60), log("B", 35)], RECYCLERS)
     # Seed C (most kg) is full alone; then seed A takes B (nearest) and is full.
     assert [(p["outlets"], p["ready"]) for p in pools] == [(["C"], True), (["A", "B"], True)]
 
 
 def test_big_outlet_pools_alone():
-    pools = ai.build_pools(OUTLETS, [log("A", 120), log("FAR", 10)], RECYCLERS)
+    pools = build_pools(OUTLETS, [log("A", 120), log("FAR", 10)], RECYCLERS)
     assert [(p["outlets"], p["ready"]) for p in pools] == [(["A"], True), (["FAR"], False)]
 
 
@@ -62,7 +63,7 @@ LEFTOVER_OUTLETS = [
 
 def test_small_leftover_within_radius_joins_ready_pool():
     # S1 is ready alone. N (10 kg) can't reach 90 kg, but is 0.56 km from S1's seed.
-    pools = ai.build_pools(LEFTOVER_OUTLETS, [log("S1", 100), log("N", 10)], RECYCLERS)
+    pools = build_pools(LEFTOVER_OUTLETS, [log("S1", 100), log("N", 10)], RECYCLERS)
     assert len(pools) == 1
     pool = pools[0]
     assert pool["outlets"] == ["S1", "N"] and pool["outlet_names"] == ["Seed One", "Near"]
@@ -72,19 +73,19 @@ def test_small_leftover_within_radius_joins_ready_pool():
 
 
 def test_leftover_beyond_radius_stays_on_its_own():
-    pools = ai.build_pools(LEFTOVER_OUTLETS, [log("S1", 100), log("Y", 10)], RECYCLERS)
+    pools = build_pools(LEFTOVER_OUTLETS, [log("S1", 100), log("Y", 10)], RECYCLERS)
     assert [(p["outlets"], p["ready"]) for p in pools] == [(["S1"], True), (["Y"], False)]
 
 
 def test_leftover_joins_only_if_all_its_outlets_are_within_radius():
     # X (seed, 0.90 km) and Y (1.11 km) form one leftover; Y is too far from S1, so neither joins.
-    pools = ai.build_pools(LEFTOVER_OUTLETS, [log("S1", 100), log("X", 20), log("Y", 10)], RECYCLERS)
+    pools = build_pools(LEFTOVER_OUTLETS, [log("S1", 100), log("X", 20), log("Y", 10)], RECYCLERS)
     assert [(p["outlets"], p["ready"]) for p in pools] == [(["S1"], True), (["X", "Y"], False)]
 
 
 def test_leftover_never_joins_a_different_waste_type():
     logs = [log("S1", 100), log("N", 10, waste="bread")]
-    pools = ai.build_pools(LEFTOVER_OUTLETS, logs, RECYCLERS)
+    pools = build_pools(LEFTOVER_OUTLETS, logs, RECYCLERS)
     assert [(p["waste_type"], p["outlets"], p["ready"]) for p in pools] == [
         ("coffee_grounds", ["S1"], True), ("bread", ["N"], False)]
 
@@ -92,44 +93,44 @@ def test_leftover_never_joins_a_different_waste_type():
 def test_leftover_joins_the_nearest_ready_pool():
     outlets = LEFTOVER_OUTLETS + [{"outlet_id": "S2", "name": "Seed Two", "lat": 1.3090, "lon": 103.8000}]
     # X is 0.90 km from S1 and 0.10 km from S2: it joins S2.
-    pools = ai.build_pools(outlets, [log("S1", 100), log("S2", 95), log("X", 10)], RECYCLERS)
+    pools = build_pools(outlets, [log("S1", 100), log("S2", 95), log("X", 10)], RECYCLERS)
     assert [p["outlets"] for p in pools] == [["S1"], ["S2", "X"]]
 
 
 def test_dirty_logs_are_ignored():
     logs = [log("A", 40), log("B", 30), log("C", 25, clean=False), log("C", 25, day="2026-12-05", clean="False")]
-    pools = ai.build_pools(OUTLETS, logs, RECYCLERS)
+    pools = build_pools(OUTLETS, logs, RECYCLERS)
     assert [(p["outlets"], p["total_kg"], p["ready"]) for p in pools] == [(["A", "B"], 70.0, False)]
 
 
 @pytest.mark.parametrize("logs", [[], [log("A", 40, waste="not_food")], [log("A", 40, waste="unknown")]])
 def test_empty_or_non_food_logs_give_no_pools(logs):
-    assert ai.build_pools(OUTLETS, logs, RECYCLERS) == []
+    assert build_pools(OUTLETS, logs, RECYCLERS) == []
 
 
 def test_only_the_last_window_days_count_back_from_latest_log():
     logs = [log("A", 50, day="2026-11-29"), log("A", 50, day="2026-11-30"), log("A", 50, day="2026-12-06")]
-    assert ai.build_pools(OUTLETS, logs, RECYCLERS)[0]["outlet_kg"] == {"A": 100.0}
-    assert ai.build_pools(OUTLETS, logs, RECYCLERS, window_days=1)[0]["outlet_kg"] == {"A": 50.0}
+    assert build_pools(OUTLETS, logs, RECYCLERS)[0]["outlet_kg"] == {"A": 100.0}
+    assert build_pools(OUTLETS, logs, RECYCLERS, window_days=1)[0]["outlet_kg"] == {"A": 50.0}
     with pytest.raises(ValueError):
-        ai.build_pools(OUTLETS, logs, RECYCLERS, window_days=0)
+        build_pools(OUTLETS, logs, RECYCLERS, window_days=0)
 
 
 def test_csv_style_strings_and_unknown_recycler_type():
     csv_rows = [{k: str(v) for k, v in row.items()} for row in RECYCLERS]
     logs = [{k: str(v) for k, v in log("A", 95.04).items()}, log("B", 30, waste="okara")]
-    pools = ai.build_pools(OUTLETS, logs, csv_rows)
+    pools = build_pools(OUTLETS, logs, csv_rows)
     assert [(p["waste_type"], p["total_kg"], p["ready"]) for p in pools] == [("coffee_grounds", 95.04, True)]
 
 
 def test_radius_is_configurable_and_order_is_deterministic():
     logs = [log("A", 30), log("B", 30), log("C", 30)]
-    assert [p["outlets"] for p in ai.build_pools(OUTLETS, logs, RECYCLERS, radius_km=0.05)] == [["A"], ["B"], ["C"]]
-    assert ai.build_pools(OUTLETS, logs, RECYCLERS) == ai.build_pools(OUTLETS, logs[::-1], RECYCLERS)
+    assert [p["outlets"] for p in build_pools(OUTLETS, logs, RECYCLERS, radius_km=0.05)] == [["A"], ["B"], ["C"]]
+    assert build_pools(OUTLETS, logs, RECYCLERS) == build_pools(OUTLETS, logs[::-1], RECYCLERS)
 
 
 def test_pools_work_with_ds_cost_split_and_impact_summary():
-    pools = ai.build_pools(OUTLETS, [log("A", 40), log("B", 30), log("C", 25), log("FAR", 20)], RECYCLERS)
+    pools = build_pools(OUTLETS, [log("A", 40), log("B", 30), log("C", 25), log("FAR", 20)], RECYCLERS)
     split = cost_split(pools[0], RECYCLERS)
     assert [row["outlet"] for row in split] == ["A", "B", "C"]
     assert sum(row["cost_sgd"] for row in split) == pytest.approx(85)
@@ -140,7 +141,7 @@ def test_pools_work_with_ds_cost_split_and_impact_summary():
 def test_real_csv_data_builds_valid_pools():
     from scripts import simulate
 
-    pools = ai.build_pools(simulate.load_outlets(), simulate.load_logs(), simulate.load_recyclers())
+    pools = build_pools(simulate.load_outlets(), simulate.load_logs(), simulate.load_recyclers())
     assert pools and any(p["ready"] for p in pools)
     for pool in pools:
         assert pool["recycler"] == match_recyclers(pool["waste_type"])[0]["company"]
@@ -150,8 +151,8 @@ def test_real_csv_data_builds_valid_pools():
 def test_duplicate_45_kg_cannot_qualify_and_conflicting_terms_are_excluded():
     contribution = log("A", 45)
     with pytest.raises(ValueError, match="Duplicate daily contribution"):
-        ai.build_pools(OUTLETS, [contribution, contribution], RECYCLERS)
-    assert not ai.build_pools(OUTLETS, [log("A", 90)], [
+        build_pools(OUTLETS, [contribution, contribution], RECYCLERS)
+    assert not build_pools(OUTLETS, [log("A", 90)], [
         RECYCLERS[0], {**RECYCLERS[0], "company": "Bean Co Pte Ltd", "pickup_fee_sgd": 1},
     ])
 
@@ -161,7 +162,7 @@ def test_duplicate_45_kg_cannot_qualify_and_conflicting_terms_are_excluded():
     ("pickup_fee_sgd", -1), ("pickup_fee_sgd", "inf"), ("waste_type", " coffee_grounds"),
 ])
 def test_ineligible_terms_cannot_be_used_for_a_pool(field, value):
-    assert ai.build_pools(OUTLETS, [log("A", 120)], [{**RECYCLERS[0], field: value}]) == []
+    assert build_pools(OUTLETS, [log("A", 120)], [{**RECYCLERS[0], field: value}]) == []
 
 
 @pytest.mark.parametrize("record", [
@@ -170,11 +171,11 @@ def test_ineligible_terms_cannot_be_used_for_a_pool(field, value):
 ])
 def test_invalid_contributions_fail_closed(record):
     with pytest.raises(ValueError):
-        ai.build_pools(OUTLETS, [record], RECYCLERS)
+        build_pools(OUTLETS, [record], RECYCLERS)
 
 
 def test_minimum_is_checked_before_display_rounding():
-    pool, = ai.build_pools(OUTLETS, [log("A", 89.96)], RECYCLERS)
+    pool, = build_pools(OUTLETS, [log("A", 89.96)], RECYCLERS)
     assert pool["total_kg"] == 89.96 and not pool["ready"]
     assert impact_summary([pool], RECYCLERS)["pickups_pooled"] == 0
 
@@ -203,4 +204,4 @@ def test_dataset_rejects_duplicates_before_calling_grouping(tmp_path, monkeypatc
 def test_invalid_outlet_records_rejected_before_grouping(changes):
     outlets = [{**OUTLETS[0], **changes}, OUTLETS[1]]
     with pytest.raises(ValueError, match="Invalid or duplicate outlet"):
-        ai.build_pools(outlets, [log("B", 90)], RECYCLERS)
+        build_pools(outlets, [log("B", 90)], RECYCLERS)
