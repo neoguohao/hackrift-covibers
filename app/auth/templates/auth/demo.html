@@ -17,7 +17,7 @@
         <div class="page-actions">
             <a class="button" href="{{ url_for('snap.index') }}">Open Snap</a>
             <a class="button button-secondary" href="{{ url_for('snap.sample_collection') }}">Try a qualifying collection sample</a>
-            {% if session.get('collection_booking') %}
+            {% if active_booking %}
             <a class="button button-secondary" href="{{ url_for('snap.tracking') }}">View simulated tracking</a>
             {% endif %}
         </div>

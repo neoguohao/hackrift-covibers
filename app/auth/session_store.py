@@ -43,6 +43,7 @@ class SnapWriteState:
     outlet_revision: int
     weight_kg: float | None
     recognition_json: str | None
+    booking_json: str | None
 
 
 def _cipher() -> Fernet:
@@ -73,6 +74,11 @@ def _snap_database():
             "session_id TEXT PRIMARY KEY NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, "
             "weight_kg REAL NOT NULL, recognition TEXT NOT NULL)"
         )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS collection_bookings ("
+            "session_id TEXT PRIMARY KEY NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, "
+            "booking TEXT NOT NULL)"
+        )
         yield db
 
 
@@ -81,8 +87,10 @@ def _snap_write_state(db: sqlite3.Connection, session_id: str) -> SnapWriteState
     outlet_column = "sessions.sample_outlet_id" if "sample_outlet_id" in columns else "NULL"
     revision_column = "sessions.outlet_revision" if "outlet_revision" in columns else "0"
     row = db.execute(
-        f"SELECT {outlet_column}, {revision_column}, snap_drafts.weight_kg, snap_drafts.recognition "
+        f"SELECT {outlet_column}, {revision_column}, snap_drafts.weight_kg, snap_drafts.recognition, "
+        "collection_bookings.booking "
         "FROM sessions LEFT JOIN snap_drafts ON snap_drafts.session_id = sessions.id "
+        "LEFT JOIN collection_bookings ON collection_bookings.session_id = sessions.id "
         "WHERE sessions.id = ? AND sessions.expires > ?",
         (session_id, int(time.time())),
     ).fetchone()
@@ -167,29 +175,97 @@ def select_snap_category(
         return cursor.rowcount == 1
 
 
-def save_collection_state(revision: str, contribution: str, *, booking: dict | None = None) -> bool:
-    """Update only the still-current Snap draft, with booking gated on confirmation."""
+def save_collection_state(revision: str, contribution: str) -> bool:
+    """Confirm contribution only for the still-current Snap draft."""
     if not revision or "sid" not in session:
         return False
     with _snap_database() as db:
-        session_id = _digest(session["sid"])
-        now = int(time.time())
-        if booking is None:
-            cursor = db.execute(
-                "UPDATE snap_drafts SET recognition = json_set(recognition, '$.contribution', ?) "
-                "WHERE json_extract(recognition, '$.revision') = ? "
-                "AND session_id IN (SELECT id FROM sessions WHERE id = ? AND expires > ?)",
-                (contribution, revision, session_id, now),
-            )
-        else:
-            cursor = db.execute(
-                "UPDATE snap_drafts SET recognition = json_set(recognition, '$.personal_booking', json(?)) "
-                "WHERE json_extract(recognition, '$.revision') = ? "
-                "AND json_extract(recognition, '$.contribution') = ? "
-                "AND session_id IN (SELECT id FROM sessions WHERE id = ? AND expires > ?)",
-                (json.dumps(booking), revision, contribution, session_id, now),
-            )
+        cursor = db.execute(
+            "UPDATE snap_drafts SET recognition = json_set(recognition, '$.contribution', ?) "
+            "WHERE json_extract(recognition, '$.revision') = ? "
+            "AND session_id IN (SELECT id FROM sessions WHERE id = ? AND expires > ?)",
+            (contribution, revision, _digest(session["sid"]), int(time.time())),
+        )
         return cursor.rowcount == 1
+
+
+def save_collection_booking(booking: dict, draft: SnapDraft | None, snapshot: dict | None) -> bool:
+    """Accept a booking and its playback identity in the same transaction."""
+    if "sid" not in session:
+        return False
+    session_id = _digest(session["sid"])
+    with _snap_database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "SELECT collection_bookings.booking, snap_drafts.session_id, "
+            "json_extract(snap_drafts.recognition, '$.revision'), "
+            "json_extract(snap_drafts.recognition, '$.contribution'), "
+            "json_extract(snap_drafts.recognition, '$.personal_booking.offer') "
+            "FROM sessions LEFT JOIN snap_drafts ON snap_drafts.session_id = sessions.id "
+            "LEFT JOIN collection_bookings ON collection_bookings.session_id = sessions.id "
+            "WHERE sessions.id = ? AND sessions.expires > ?",
+            (session_id, int(time.time())),
+        ).fetchone()
+        if row is None:
+            return False
+        previous, draft_id, revision, contribution, legacy_offer = row
+        if draft is not None and (draft_id is None or revision != draft.revision):
+            return False
+        if snapshot is not None and (draft is None or not contribution or contribution != draft.contribution):
+            return False
+
+        if previous is not None:
+            active = json.loads(previous)
+            active.pop("playback_id")
+            if active == booking:
+                return True
+
+        if snapshot is not None:
+            db.execute(
+                "UPDATE snap_drafts SET recognition = json_set(recognition, '$.personal_booking', json(?)) "
+                "WHERE session_id = ?",
+                (json.dumps(snapshot), session_id),
+            )
+        # A pre-upgrade personal snapshot has a deterministic playback ID until it is replaced.
+        playback_id = (
+            legacy_offer if previous is None and snapshot is not None and legacy_offer == booking["offer"]
+            else secrets.token_urlsafe(16)
+        )
+        db.execute(
+            "INSERT INTO collection_bookings (session_id, booking) VALUES (?, ?) "
+            "ON CONFLICT(session_id) DO UPDATE SET booking = excluded.booking",
+            (session_id, json.dumps({**booking, "playback_id": playback_id})),
+        )
+        return True
+
+
+def get_collection_booking() -> dict | None:
+    """Read the active pointer and its personal snapshot from the same database snapshot."""
+    if "sid" not in session:
+        return None
+    with _snap_database() as db:
+        row = db.execute(
+            "SELECT collection_bookings.booking, json_extract(snap_drafts.recognition, '$.personal_booking'), "
+            "json_extract(snap_drafts.recognition, '$.source') "
+            "FROM sessions LEFT JOIN snap_drafts ON snap_drafts.session_id = sessions.id "
+            "LEFT JOIN collection_bookings ON collection_bookings.session_id = sessions.id "
+            "WHERE sessions.id = ? AND sessions.expires > ?",
+            (_digest(session["sid"]), int(time.time())),
+        ).fetchone()
+    if row is None:
+        return None
+    active, personal_snapshot, source = row
+    snapshot = json.loads(personal_snapshot) if personal_snapshot is not None else None
+    if active is not None:
+        booking = json.loads(active)
+    elif snapshot and snapshot.get("offer"):
+        # Existing saved personal bookings can be recovered from the server, without the old cookie.
+        booking = {"personal": True, "offer": snapshot["offer"], "playback_id": snapshot["offer"]}
+    else:
+        return None
+    if booking.get("personal") and snapshot and snapshot.get("offer") == booking["offer"]:
+        booking["snapshot"] = {**snapshot, "source": source}
+    return booking
 
 
 def _digest(handle: str) -> str:

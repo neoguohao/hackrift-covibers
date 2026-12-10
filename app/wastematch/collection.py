@@ -2,13 +2,14 @@
 
 import csv
 from datetime import date, timedelta
-from decimal import Decimal
+from fractions import Fraction
 from functools import lru_cache
 import math
 from pathlib import Path
 
 from .contracts import BuiltPool, PoolDetail, PoolView
 from .matching import WASTE_NAMES, _number, recycler_options
+from .quantities import parse_kg
 
 
 def _km(a, b):
@@ -83,18 +84,18 @@ def build_pools(outlets, logs, recyclers, radius_km=1.0, window_days=7, extra=No
         waste_type = log.get("waste_type")
         if day < first_day or not _is_clean(log.get("clean")) or waste_type not in WASTE_NAMES:
             continue
-        outlet_id, kg = log["outlet_id"], _number(log.get("kg"))
-        if kg is None or kg <= 0:
+        outlet_id, kg = log["outlet_id"], parse_kg(log.get("kg"))
+        if kg <= 0:
             raise ValueError("Invalid clean waste quantity")
         per_outlet = kg_by_type.setdefault(waste_type, {})
-        per_outlet[outlet_id] = per_outlet.get(outlet_id, 0) + Decimal(str(kg))
+        per_outlet[outlet_id] = per_outlet.get(outlet_id, 0) + Fraction(str(kg))
     for (outlet_id, waste_type), kg in (extra or {}).items():
-        kg = _number(kg)
-        if outlet_id not in places or waste_type not in WASTE_NAMES or kg is None or kg < 0:
+        kg = parse_kg(kg)
+        if outlet_id not in places or waste_type not in WASTE_NAMES or kg < 0:
             raise ValueError("Invalid extra contribution")
         if kg:
             per_outlet = kg_by_type.setdefault(waste_type, {})
-            per_outlet[outlet_id] = per_outlet.get(outlet_id, 0) + Decimal(str(kg))
+            per_outlet[outlet_id] = per_outlet.get(outlet_id, 0) + Fraction(str(kg))
 
     pools = []
     for waste_type in WASTE_NAMES:  # fixed order, so the result is always the same
@@ -103,7 +104,7 @@ def build_pools(outlets, logs, recyclers, radius_km=1.0, window_days=7, extra=No
         if not options:
             continue
         recycler = options[0]
-        minimum = Decimal(str(recycler["min_load_kg"]))
+        minimum = Fraction(str(recycler["min_load_kg"]))
         left = sorted(per_outlet, key=lambda o: (-per_outlet[o], o))  # most kg first
         groups = []  # each group is a list of outlet IDs; the first one is its seed
         while left:
@@ -208,8 +209,8 @@ def pool_view(waste_type, my_outlet_id=None, extra_kg=0.0, radius_km=1.0, window
     "before" is the pool that held my outlet without extra_kg; "after" is with it.
     Unknown types, or types with no recycler, return recycler=None and no pools.
     """
-    extra = _number(extra_kg)
-    if extra is None or extra < 0:
+    extra = parse_kg(extra_kg)
+    if extra < 0:
         raise ValueError("extra_kg must be a number of 0 or more")
     outlets, logs, recyclers = _read_data()
     known = {row["outlet_id"] for row in outlets}

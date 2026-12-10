@@ -1095,6 +1095,130 @@ def test_delayed_snap_cannot_write_after_session_ends(client, monkeypatch, end_s
         assert db.execute("SELECT weight_kg FROM snap_drafts").fetchall() == [(10.0,)]
 
 
+@pytest.mark.parametrize("guest", [True, False])
+def test_late_booking_response_preserves_the_active_snapshot_and_playback(client, guest):
+    if guest:
+        enter_demo(client)
+    else:
+        register_session(client)
+    assert select_outlet(client, "O20").status_code == 303
+
+    def book(weight):
+        assert post_snap(client, weight=weight).status_code == 303
+        assert client.post("/pool/contribution", data=contribution_form(client)).status_code == 303
+        form = booking_form(client.get("/pool"))
+        response = client.post("/pool", data=form)
+        assert response.status_code == 303
+        return response, form
+
+    older, _ = book("10")
+    old_playback = tracking_data(client.get("/collection/tracking"))["key"]
+    _, current_form = book("11")
+    latest = client.get("/collection/tracking")
+    assert latest.status_code == 200 and map_data(latest)["total_kg"] == 83.9
+    latest_playback = tracking_data(latest)
+    assert latest_playback["key"] != old_playback
+
+    # Deliver the actual Set-Cookie headers from A after the browser has applied B.
+    client._update_cookies_from_response("localhost", "/pool", older.headers.getlist("Set-Cookie"))
+
+    tracking = client.get("/collection/tracking")
+    with client:
+        assert client.get("/snap/results").status_code == 200
+        draft = get_snap_draft()
+        assert draft.personal_booking["offer"] == current_form["offer"]
+        assert draft.personal_booking["scenario"]["total_kg"] == 83.9
+    assert tracking.status_code == 200
+    assert not older.headers.getlist("Set-Cookie")
+    assert tracking_data(tracking) == latest_playback
+    assert map_data(tracking)["total_kg"] == 83.9
+    assert client.get("/collection/impact").status_code == 200
+    assert client.post("/pool", data=current_form).status_code == 303
+    assert tracking_data(client.get("/collection/tracking")) == latest_playback
+
+
+@pytest.mark.parametrize(("weight", "message"), [
+    ("7.09999999999999999", b"more precision"),
+    ("1e-999", b"more precision"),
+    ("not a number", b"finite number"),
+    ("1__0", b"finite number"),
+    ("NaN", b"finite number"),
+    ("Infinity", b"finite number"),
+    ("1e999", b"finite number"),
+    ("1000.0001", b"up to 1,000 kg"),
+])
+def test_snap_rejects_input_that_would_round_up_to_minimum(client, weight, message):
+    enter_demo(client)
+    response = post_snap(client, weight=weight)
+    assert response.status_code == 400
+    assert message in response.data
+    assert b"no result in this session" in client.get("/snap/results").data
+
+
+@pytest.mark.parametrize("end_session", ["logout", "expiry"])
+def test_active_booking_requires_the_original_live_session(client, end_session):
+    enter_demo(client)
+    cookie_name = client.application.config["SESSION_COOKIE_NAME"]
+    old_cookie = client.get_cookie(cookie_name).value
+    page = client.get("/pool/sample")
+    assert client.post("/pool/sample", data=booking_form(page)).status_code == 303
+    tracking = client.get("/collection/tracking")
+    assert tracking.status_code == 200
+
+    database = Path(client.application.instance_path) / "auth-sessions.sqlite3"
+    if end_session == "logout":
+        assert client.post("/logout", data={"csrf_token": csrf(client, "/demo")}).status_code == 303
+    else:
+        with closing(sqlite3.connect(database)) as db, db:
+            db.execute("UPDATE sessions SET expires = 0")
+
+    client.set_cookie(cookie_name, old_cookie)
+    assert client.get("/collection/tracking").location == "/login"
+    enter_demo(client)
+    assert client.get("/collection/tracking").location == "/pool/sample"
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute("SELECT COUNT(*) FROM collection_bookings").fetchone() == (0,)
+
+
+def test_booking_save_contention_preserves_the_active_booking(client, monkeypatch):
+    enter_demo(client)
+    assert post_snap(client, weight="10").status_code == 303
+    assert client.post("/pool/contribution", data=contribution_form(client)).status_code == 303
+    form = booking_form(client.get("/pool"))
+    assert client.post("/pool", data=form).status_code == 303
+    active = tracking_data(client.get("/collection/tracking"))
+    next_form = booking_form(client.get("/pool/sample"))
+
+    database = Path(client.application.instance_path) / "auth-sessions.sqlite3"
+    connect = sqlite3.connect
+    with closing(connect(database)) as other, monkeypatch.context() as patch:
+        other.execute("BEGIN IMMEDIATE")
+        patch.setattr(sqlite3, "connect", lambda path: connect(path, timeout=0))
+        blocked = client.post("/pool/sample", data=next_form)
+    assert blocked.status_code == 503
+    assert tracking_data(client.get("/collection/tracking")) == active
+    assert client.post("/pool/sample", data=next_form).status_code == 303
+    assert tracking_data(client.get("/collection/tracking"))["key"] != active["key"]
+
+
+def test_migrates_existing_personal_booking_without_cookie_pointer(client):
+    enter_demo(client)
+    assert post_snap(client, weight="10").status_code == 303
+    assert client.post("/pool/contribution", data=contribution_form(client)).status_code == 303
+    form = booking_form(client.get("/pool"))
+    assert client.post("/pool", data=form).status_code == 303
+    database = Path(client.application.instance_path) / "auth-sessions.sqlite3"
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("DROP TABLE collection_bookings")
+
+    migrated = client.get("/collection/tracking")
+    assert migrated.status_code == 200
+    assert map_data(migrated)["total_kg"] == 82.9
+    assert client.post("/pool", data=form).status_code == 303
+    assert tracking_data(client.get("/collection/tracking")) == tracking_data(migrated)
+    assert client.get("/collection/impact").status_code == 200
+
+
 def test_tracking_progress_key_changes_only_when_booking_or_session_changes(client, monkeypatch):
     register_session(client)
     seed_recognition(client, "coffee_grounds")
@@ -1210,6 +1334,9 @@ def test_pool_displays_positive_shortfall_below_minimum(client, weight, total, d
     assert post_snap(client, weight=weight).status_code == 303
     assert client.post("/pool/contribution", data=contribution_form(client)).status_code == 303
 
+    database = Path(client.application.instance_path) / "auth-sessions.sqlite3"
+    with closing(sqlite3.connect(database)) as db:
+        assert str(db.execute("SELECT weight_kg FROM snap_drafts").fetchone()[0]) == weight
     page = client.get("/pool")
     scenario = map_data(page)
     assert (scenario["total_kg"], scenario["ready"]) == (total, ready)

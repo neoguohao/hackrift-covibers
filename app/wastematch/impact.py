@@ -15,6 +15,8 @@ import math
 import re
 from pathlib import Path
 
+from .quantities import parse_kg
+
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 RECYCLERS_CSV = DATA_DIR / "recyclers.csv"
 
@@ -35,7 +37,7 @@ def load_recyclers(path=RECYCLERS_CSV):
             {
                 "company": row["company"],
                 "waste_type": row["waste_type"],
-                "min_load_kg": float(row["min_load_kg"]),
+                "min_load_kg": parse_kg(row["min_load_kg"]),
                 "pickup_fee_sgd": float(row["pickup_fee_sgd"]),
                 "lat": float(row["lat"]),
                 "lon": float(row["lon"]),

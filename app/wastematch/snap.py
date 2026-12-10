@@ -7,7 +7,6 @@ import hashlib
 import json
 import math
 from pathlib import Path
-import secrets
 import sqlite3
 
 from flask import Blueprint, abort, current_app, redirect, render_template, request, session, url_for
@@ -15,8 +14,9 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from ..auth import login_required, protect_auth_response, protect_forms
 from ..auth.session_store import (
-    SnapDraft, get_sample_outlet, get_snap_draft, get_snap_write_state, is_demo_session,
-    save_collection_state, save_snap_draft, select_snap_category, set_sample_outlet,
+    SnapDraft, get_collection_booking, get_sample_outlet, get_snap_draft, get_snap_write_state,
+    is_demo_session, save_collection_booking, save_collection_state, save_snap_draft,
+    select_snap_category, set_sample_outlet,
 )
 from . import ai
 from .analytics import sample_summary
@@ -25,6 +25,7 @@ from .impact import impact_summary
 from .matching import match_recyclers
 from .collection import DEMO_OUTLET_ID, outlet_options, pool_recycler_terms
 from .pooling import dataset_pool_view, dataset_pools, sample_pool
+from .quantities import parse_kg
 from .simulation import latest_complete_week
 from .upload_limits import upload_slot
 
@@ -104,7 +105,7 @@ def index(demo: bool):
     try:
         saved = save_snap_draft(SnapDraft(weight, result, approved_sample=approved_sample), expected)
     except sqlite3.OperationalError as error:
-        if (getattr(error, "sqlite_errorcode", 0) & 0xFF) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+        if not _database_busy(error):
             raise
         abort(503, description="Snap could not save this result. Review your current result before analysing again.")
     if saved == "inactive":
@@ -186,7 +187,8 @@ def pool(demo: bool):
         offer = _booking_offer(view["scenario"], view.get("period"), personal and draft.contribution)
     if request.method == "POST":
         return _confirm_booking(view, offer, draft)
-    return render_template("snap/pool.html", draft=draft, offer=offer, **view, **context)
+    return render_template("snap/pool.html", draft=draft, offer=offer,
+                           active_booking=get_collection_booking(), **view, **context)
 
 
 @snap.post("/pool/contribution")
@@ -260,7 +262,7 @@ def sample_collection(demo: bool):
             if request.method == "POST":
                 return _confirm_booking(view, offer)
             return render_template("snap/pool.html", independent=True, offer=offer,
-                                   category_names=CATEGORY_NAMES, **view)
+                                   active_booking=get_collection_booking(), category_names=CATEGORY_NAMES, **view)
     if request.method == "POST":
         abort(400)
     return render_template("snap/pool.html", independent=True, **view)
@@ -283,32 +285,36 @@ def _confirm_booking(view, offer, draft=None):
                      else url_for("snap.pool", **view["selection"]))
         return render_template("snap/collection_changed.html", retry_url=retry_url), 400
     scenario = view["scenario"]
+    snapshot = None
     if view.get("personal"):
         snapshot = {
             "offer": offer, "scenario": scenario, "period": view["period"],
             "personal": view["personal"], "summary": impact_summary([scenario], pool_recycler_terms()),
         }
-        if not save_collection_state(draft.revision, draft.contribution, booking=snapshot):
-            return render_template("snap/collection_changed.html", retry_url=url_for("snap.pool")), 409
         booking = {"personal": True, "offer": offer}
     else:
         booking = {"category": scenario["waste_type"], "pool": view["selection"]["pool"], "offer": offer}
-    # A refresh or replay for the same pool identifies the same simulation.
-    if session.get("collection_booking") != booking:
-        session["collection_booking"] = booking
-        session["collection_playback_id"] = secrets.token_urlsafe(16)
+    try:
+        saved = save_collection_booking(booking, draft, snapshot)
+    except sqlite3.OperationalError as error:
+        if not _database_busy(error):
+            raise
+        abort(503, description="The booking could not be saved. Review the current pool before trying again.")
+    if not saved:
+        retry_url = url_for("snap.sample_collection" if draft is None else "snap.pool")
+        return render_template("snap/collection_changed.html", retry_url=retry_url), 409
     return redirect(url_for("snap.tracking"), 303)
 
 
 @snap.get("/collection/tracking")
 @_draft_access
 def tracking(demo: bool):
-    booking = session.get("collection_booking")
+    booking = get_collection_booking()
     if not booking:
         return redirect(url_for("snap.sample_collection"))
     personal = booking.get("personal")
     if personal:
-        snapshot = _booked_personal(booking)
+        snapshot = booking.get("snapshot")
         if not snapshot:
             return _stale_booking()
         scenario, period = snapshot["scenario"], snapshot["period"]
@@ -322,8 +328,7 @@ def tracking(demo: bool):
     # One illustrative clock, advancing five simulated minutes per four seconds of playback.
     schedule = [{**outlet, "arrival": 9 * 60 + stop * 5, "elapsed": stop * 4000}
                 for stop, outlet in enumerate(stops, start=1)]
-    playback_id = session.get("collection_playback_id", booking["offer"])
-    playback_key = hashlib.sha256(f"{session['sid']}:{playback_id}".encode()).hexdigest()
+    playback_key = hashlib.sha256(f"{session['sid']}:{booking['playback_id']}".encode()).hexdigest()
     return render_template("snap/tracking.html", scenario=scenario, schedule=schedule, personal_booking=personal,
                            period=period, playback_key=playback_key, category_names=CATEGORY_NAMES)
 
@@ -331,21 +336,16 @@ def tracking(demo: bool):
 @snap.get("/collection/impact")
 @_draft_access
 def booked_impact(demo: bool):
-    snapshot = _booked_personal(session.get("collection_booking", {}))
+    booking = get_collection_booking()
+    snapshot = booking.get("snapshot") if booking else None
     if not snapshot:
         return _stale_booking()
     return render_template("snap/analytics.html", booked=True, category_names=CATEGORY_NAMES,
                            **{key: snapshot[key] for key in ("scenario", "period", "personal", "summary", "source")})
 
 
-def _booked_personal(booking):
-    if not booking.get("personal"):
-        return None
-    draft = get_snap_draft()
-    snapshot = draft.personal_booking if draft else None
-    if not snapshot or snapshot["offer"] != booking["offer"]:
-        return None
-    return {**snapshot, "source": _draft_context(draft)["source"]}
+def _database_busy(error: sqlite3.OperationalError) -> bool:
+    return (getattr(error, "sqlite_errorcode", 0) & 0xFF) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
 
 
 def _stale_booking():
@@ -507,11 +507,8 @@ def _draft_context(draft: SnapDraft):
 def _weight_kg(text: str) -> float:
     if not text.strip():
         raise ValueError("Enter the waste weight in kilograms.")
-    try:
-        weight = float(text)
-    except ValueError:
-        raise ValueError("Enter a numeric weight in kilograms.") from None
-    if not math.isfinite(weight) or not 0 < weight <= MAX_WEIGHT_KG:
+    weight = parse_kg(text)
+    if not 0 < weight <= MAX_WEIGHT_KG:
         raise ValueError(f"Enter a weight greater than 0 kg and up to {MAX_WEIGHT_KG:,} kg.")
     return weight
 

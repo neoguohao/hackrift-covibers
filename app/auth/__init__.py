@@ -12,7 +12,8 @@ from supabase_auth.errors import AuthApiError, AuthError, AuthWeakPasswordError
 
 from ..supabase_client import get_supabase
 from .session_store import (
-    access_token, end_session, is_demo_session, session_kind, start_demo_session, start_session,
+    access_token, end_session, get_collection_booking, is_demo_session, session_kind,
+    start_demo_session, start_session,
 )
 
 auth = Blueprint("auth", __name__, template_folder="templates",
@@ -177,7 +178,7 @@ def demo():
         return redirect(url_for("auth.account"))
     if kind == "anonymous":
         return redirect(url_for("pages.home"))
-    return render_template("auth/demo.html")
+    return render_template("auth/demo.html", active_booking=get_collection_booking())
 
 
 @auth.post("/demo")

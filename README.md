@@ -44,7 +44,7 @@ After analysis, Snap opens the **Recognition results** page. Check the source, r
 
 Choose **Find matching recyclers** to explore recyclers for the selected category. The bundled produce photo normally returns fruit and vegetables. Use **Confirm category** to correct a recognised food category while keeping the original result and contamination assessment on record. Changing the category does not establish collection eligibility. Pool uses fictional outlet data and excludes your submitted waste.
 
-Snap processes uploaded photo bytes during the request and does not save photos in the session database or keep a permanent application copy. The private server-side SQLite store holds only the latest draft per session, including the weight, recognition result and any personal simulation state. Refreshing the results page uses that draft without submitting another analysis. If submissions overlap from the same draft and outlet state, the first result saved wins. If the stored draft, personal collection state or outlet no longer matches when analysis finishes, Snap discards the outdated result and offers a link to review the current result. To analyse again, submit a new request. See [session expiry and cleanup](#session-expiry-and-cleanup).
+Snap processes uploaded photo bytes during the request and does not save photos in the session database or keep a permanent application copy. The private server-side SQLite store holds only the latest draft per session, including the weight, recognition result and any personal simulation state. Refreshing the results page uses that draft without submitting another analysis. If submissions overlap from the same draft and outlet state, the first result saved wins. If the stored draft, personal collection state or outlet no longer matches when analysis finishes, Snap discards the outdated result and offers a link to review the current result. To analyse again, submit a new request. Enter weights whose decimal value can be stored without rounding. Snap asks for fewer digits if storing the value would change it. See [session expiry and cleanup](#session-expiry-and-cleanup).
 
 ## Configure photo recognition
 
@@ -143,6 +143,8 @@ The app verifies the access token with Supabase on each protected request. The b
 ### Session expiry and cleanup
 
 The app checks expiry before granting access to a session or its draft. Logout or demo exit removes the current session and its draft, including any simulated contribution and booking stored in the draft. Access using an expired session ID is refused and removes that expired session if it is still present. Each new registered or demo session also removes up to 100 expired sessions, starting with the oldest. SQLite deletes their associated drafts through the session foreign key. Unvisited expired rows can remain until a session start cleans them up. This is request-driven row deletion. There is no scheduled deletion or guarantee of immediate removal from storage media.
+
+Active simulated bookings and playback IDs are stored with the server session. Existing personal booking snapshots remain available. An independent sample booking from before this change needs to be confirmed again if it was held only in the browser cookie.
 
 This store supports a single Render instance with multiple workers. A redeploy or loss of ephemeral storage can require users to sign in again. Multiple instances would need a shared session store. Render cookies require HTTPS and use HttpOnly and SameSite=Lax.
 

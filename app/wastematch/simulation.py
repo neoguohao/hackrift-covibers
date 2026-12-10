@@ -4,12 +4,13 @@ import csv
 import math
 from collections import defaultdict
 from datetime import date, timedelta
-from decimal import Decimal
+from fractions import Fraction
 
 from .collection import build_pools, dated_contributions
 from .contracts import WASTE_TYPES
 from .impact import DATA_DIR, impact_summary, load_recyclers
 from .matching import recycler_options
+from .quantities import parse_kg
 
 
 def read_csv(name, data_dir):
@@ -27,7 +28,7 @@ def load_outlets(data_dir=DATA_DIR):
 def load_logs(data_dir=DATA_DIR):
     rows = read_csv("logs.csv", data_dir)
     for r in rows:
-        r["kg"] = float(r["kg"])
+        r["kg"] = parse_kg(r["kg"])
         if r["clean"] not in ("True", "False"):
             raise ValueError("Invalid clean flag in logs.csv")
         r["clean"] = r["clean"] == "True"
@@ -52,18 +53,18 @@ def group_weeks(outlets, logs):
 def summarise_week(year, week, outlets, week_logs, recyclers):
     """Calculate qualifying loads and hypothetical costs for one ISO week."""
     # Separate and pooled opportunities use the same lowest-minimum recycler.
-    own = defaultdict(Decimal)
+    own = defaultdict(Fraction)
     eligible_logs = [log for log in week_logs if log["clean"] and log["waste_type"] != "not_food"]
     for log in eligible_logs:
-        own[(log["outlet_id"], log["waste_type"])] += Decimal(str(log["kg"]))
-    kg_alone = Decimal(0)
+        own[(log["outlet_id"], log["waste_type"])] += Fraction(str(parse_kg(log["kg"])))
+    kg_alone = Fraction(0)
     eligible_outlets = set()
     standalone_loads = 0
     for (outlet, waste_type), kg in own.items():
         options = recycler_options(recyclers, waste_type)
         if not options:
             raise ValueError(f"Missing recycler terms for {waste_type}")
-        if kg >= Decimal(str(options[0]["min_load_kg"])):
+        if kg >= Fraction(str(options[0]["min_load_kg"])):
             kg_alone += kg
             eligible_outlets.add(outlet)
             standalone_loads += 1

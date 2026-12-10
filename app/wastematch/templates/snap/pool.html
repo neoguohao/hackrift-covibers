@@ -123,7 +123,7 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="offer" value="{{ offer }}">
             <label><input type="checkbox" name="confirm" value="yes" required> Confirm a simulated booking for these fictional outlets.</label>
-            {% if session.get('collection_booking') and session.collection_booking.offer != offer %}
+            {% if active_booking and active_booking.offer != offer %}
             <p class="snap-help">This replaces the active simulated booking in this session.</p>
             {% endif %}
             <button class="button" type="submit">Book simulated collection</button>
@@ -134,7 +134,7 @@
         {% if not independent %}
         <a class="button snap-result-action" href="{{ url_for('snap.analytics', **selection) }}">View analytics</a>
         {% endif %}
-        {% if session.get('collection_booking') %}
+        {% if active_booking %}
         <a class="button button-secondary" href="{{ url_for('snap.tracking') }}">View simulated tracking</a>
         {% endif %}
     </div>

@@ -6,6 +6,7 @@ import math
 
 from .contracts import RecyclerMatch
 from .impact import RECYCLERS_CSV, _terms
+from .quantities import parse_kg
 
 logger = logging.getLogger(__name__)
 
@@ -54,16 +55,22 @@ def recycler_options(rows, waste_type):
     name = WASTE_NAMES.get(waste_type)
     if name is None:
         return []
-    rows = [{**row, "min_load_kg": _number(row.get("min_load_kg")),
-             "pickup_fee_sgd": _number(row.get("pickup_fee_sgd"))}
-            for row in rows if row.get("waste_type") == waste_type]
+    category_rows = []
+    for row in rows:
+        if row.get("waste_type") != waste_type:
+            continue
+        try:
+            minimum = parse_kg(row.get("min_load_kg"))
+        except ValueError:
+            minimum = None
+        category_rows.append({**row, "min_load_kg": minimum, "pickup_fee_sgd": _number(row.get("pickup_fee_sgd"))})
 
     matches = []
-    for row in rows:
+    for row in category_rows:
         if not isinstance(row.get("company"), str):
             continue
         company = row["company"].strip()
-        fee, minimum = _terms({"recycler": company, "waste_type": waste_type}, rows)
+        fee, minimum = _terms({"recycler": company, "waste_type": waste_type}, category_rows)
         if fee is not None and minimum is not None:
             matches.append({
                 "company": company,

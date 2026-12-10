@@ -74,6 +74,49 @@ def test_weekly_standalone_and_pooled_use_the_same_strict_minimum(last_weight, e
     assert len(pools) == eligible_outlets == eligible
 
 
+@pytest.mark.parametrize(("kg", "eligible"), [
+    ("89.9999", 0), ("90.0000", 1), ("90.0001", 1),
+])
+def test_weekly_csv_preserves_supported_threshold_weights(tmp_path, kg, eligible):
+    (tmp_path / "logs.csv").write_text(
+        f"date,outlet_id,waste_type,kg,clean\n2026-12-01,O01,coffee_grounds,{kg},True\n",
+        encoding="utf-8",
+    )
+    outlets = [{"outlet_id": "O01", "lat": 1.28, "lon": 103.84}]
+    terms = [{"company": "A1 Environment", "waste_type": "coffee_grounds",
+              "min_load_kg": 90, "pickup_fee_sgd": 85}]
+    metrics, _, _ = simulation.summarise_week(2026, 49, outlets, simulation.load_logs(tmp_path), terms)
+    assert (metrics["standalone_qualifying_loads"], metrics["pickups_pooled"]) == (eligible, eligible)
+
+
+def test_weekly_stays_below_minimum_with_a_tiny_exact_shortfall():
+    outlets = [{"outlet_id": "O01", "lat": 1.28, "lon": 103.84}]
+    weights = [89.99999999999999, 9.9999999999999e-15]
+    logs = [
+        {"date": f"2026-12-0{day}", "outlet_id": "O01", "waste_type": "coffee_grounds",
+         "kg": weight, "clean": True}
+        for day, weight in enumerate(weights, start=1)
+    ]
+    terms = [{"company": "A1 Environment", "waste_type": "coffee_grounds",
+              "min_load_kg": 90, "pickup_fee_sgd": 85}]
+
+    metrics, pools, _ = simulation.summarise_week(2026, 49, outlets, logs, terms)
+
+    assert (metrics["standalone_qualifying_loads"], metrics["pickups_pooled"]) == (0, 0)
+    assert not pools
+
+
+@pytest.mark.parametrize("kg", ["89.99999999999999999", "NaN", "inf", "1e999", "invalid"])
+def test_weekly_csv_rejects_a_weight_that_would_round_up_to_minimum(tmp_path, kg):
+    (tmp_path / "logs.csv").write_text(
+        "date,outlet_id,waste_type,kg,clean\n"
+        f"2026-12-01,O01,coffee_grounds,{kg},True\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Invalid waste quantity"):
+        simulation.load_logs(tmp_path)
+
+
 def test_weekly_weights_must_agree_with_clean_logs(monkeypatch):
     def inflated(outlets, logs, recyclers):
         assert all(log["clean"] and log["waste_type"] != "not_food" for log in logs)
